@@ -216,7 +216,7 @@ for (const sd of ['left', 'right']) {
 const FACE = { eyeY: 1.603, eyeX: 0.043, eyeZ: 0.128, lensW: 0.054, lensH: 0.038, rim: 0.008, rimD: 0.012 };
 
 const KK = {
-  ready: false, error: null, version: 'kk3d-0.9.5', renderAt: () => false, renderEnemy: () => false, flush: () => 0, hasActor: () => false,
+  ready: false, error: null, version: 'kk3d-0.9.6', renderAt: () => false, renderEnemy: () => false, flush: () => 0, hasActor: () => false,
   _stat: { render: 0, pose: 0, animT: 0, state: '', error: null, blend: 0 }
 };
 window.KK3D = KK;
@@ -1918,7 +1918,7 @@ function eAttackPose(type, a, t, o) {
 }
 
 function enemyPoseFor(A, o, t) {
-  const type = A.key;
+  const type = A.type || A.key;
   const st = o.state || 'idle';
   if (st === 'phase') return { pose: ePhasePose(t), key: 'phase' };
   if (st === 'redflash') return { pose: eRedflashPose(t), key: 'redflash' };
@@ -1949,6 +1949,12 @@ KK._actors = actors;
    所有 3D 角色放进同一场景按入队顺序错开 z 深（越晚入队越靠前显示），
    一帧只 clear / render / drawImage 各一次。 */
 const batch = [];
+/* v0.9.5 修正：同一类型可以同时出现多个敌人（如走廊第二波是 2 个卷王）。
+   以前每个敌人共用一个 actor，批量渲染里后入队的会把前一个覆盖掉，前一个就“变透明”了。
+   现在每个类型维护一个 actor 实例池（按波次最大同屏数量预克隆），按敌人 uid 分配，互不覆盖。 */
+const actorPools = {};              // type -> [A, ...]
+const actorUidMap = new Map();      // 敌人 uid -> 当前绑定的 A
+let frameUsedActors = new Set();    // 本帧已被占用的 A
 function renderAt(x, y, opts) {
   return queueActor('player', x, y, opts);
 }
@@ -1957,9 +1963,21 @@ function renderEnemy(type, x, y, opts) {
 }
 function queueActor(key, x, y, opts) {
   if (!KK.ready) return false;
-  const A = actors[key];
-  if (!A || !A.ready || !A.holder) return false;
-  batch.push({ A, x, y, opts: opts || {} });
+  const pool = actorPools[key];
+  if (!pool || !pool.length) return false;
+  opts = opts || {};
+  let A = null;
+  if (opts.uid != null) {
+    const prev = actorUidMap.get(opts.uid);
+    if (prev && !frameUsedActors.has(prev)) A = prev;
+  }
+  if (!A) {
+    for (const cand of pool) { if (!frameUsedActors.has(cand)) { A = cand; break; } }
+  }
+  if (!A) A = pool[0]; // 超出预克隆数量时的兜底（正常波次不会发生）
+  frameUsedActors.add(A);
+  if (opts.uid != null) actorUidMap.set(opts.uid, A);
+  batch.push({ A, x, y, opts });
   return true;
 }
 function flushBatch(c2d) {
@@ -1977,6 +1995,7 @@ function flushBatch(c2d) {
   const c = c2d || window.__xkbzCtx || null;
   if (c) c.drawImage(renderer.domElement, 0, 0, W, H);
   batch.length = 0;
+  frameUsedActors.clear();
   return n;
 }
 function prepareActor(A, x, y, opts, z) {
@@ -2063,9 +2082,9 @@ async function loadVRM() {
   throw lastErr || new Error('KK3D: all VRM urls failed');
 }
 
-function setupActor(key, spec, cloneScene) {
+function setupActor(key, spec, cloneScene, typeKey) {
   const A = {
-    key, spec, isBase: false, ready: false, mats: new Set(), exprMgr: null,
+    key, type: typeKey || key, spec, isBase: false, ready: false, mats: new Set(), exprMgr: null,
     norm: {}, raw: {}, rest: {}, armLen: {}, legLen: {},
     anim: { animT: 0, lastNow: 0, curKey: '', lastPose: null, prevPose: null, blendK: 1 }
   };
@@ -2130,6 +2149,7 @@ function setupActor(key, spec, cloneScene) {
   scene.add(A.holder);
   A.ready = true;
   actors[key] = A;
+  (actorPools[A.type] || (actorPools[A.type] = [])).push(A);
 }
 
 (async () => {
@@ -2162,11 +2182,29 @@ function setupActor(key, spec, cloneScene) {
     if (!toonTemplate) baseScene.traverse(o => { if (!toonTemplate && o.isMesh && o.material && o.material.isMToonMaterial) toonTemplate = o.material; });
     baseVrm.update(0);
     baseScene.updateMatrixWorld(true);
-    // 先克隆 5 个敌人（此时共享底模几何/材质），再做各自改造
+    // 先克隆 5 个敌人（此时共享底模几何/材质），再做各自改造。
+    // 同屏可能出现多个同类型敌人（如走廊第二波 2 个卷王），按波次里的最大同屏数量多克隆几个备用 actor。
+    const extraNeed = { juanwang: 2 };
+    try {
+      const need = {};
+      for (const room of CFG.rooms) for (const wv of room.waves) {
+        const cnt = {};
+        for (const k of wv) cnt[k] = (cnt[k] || 0) + 1;
+        for (const k in cnt) need[k] = Math.max(need[k] || 1, cnt[k]);
+      }
+      for (const k of ENEMY_KEYS) extraNeed[k] = Math.max(extraNeed[k] || 1, need[k] || 1);
+    } catch (e) { /* 拿不到 CFG 就按默认的卷王 2 个处理 */ }
     const rawClones = {};
-    for (const k of ENEMY_KEYS) rawClones[k] = skeletonClone(baseScene);
+    for (const k of ENEMY_KEYS) {
+      const n = Math.max(1, extraNeed[k] || 1);
+      for (let i = 0; i < n; i++) rawClones[k + (i ? '~' + i : '')] = skeletonClone(baseScene);
+    }
     setupActor('player', SPECS.player, null);
-    for (const k of ENEMY_KEYS) setupActor(k, SPECS[k], rawClones[k]);
+    for (const k of ENEMY_KEYS) {
+      const n = Math.max(1, extraNeed[k] || 1);
+      setupActor(k, SPECS[k], rawClones[k], k);
+      for (let i = 1; i < n; i++) setupActor(k + '~' + i, SPECS[k], rawClones[k + '~' + i], k);
+    }
     // 复位
     wrap.position.set(0, 0, 0); wrap.scale.setScalar(1); wrap.rotation.set(0, 0, 0);
     wrap.clear(); wrap.userData.cur = null;
@@ -4569,7 +4607,8 @@ function drawBossScene(t) {
 const BG_CACHE = {};
 function drawBackground(roomId, t) {
   if (roomId === 'rooftop') { drawRooftopScene(t); return; }
-  if (roomId === 'boss') { drawBossScene(t); return; }
+  // 走廊 / 教室走离屏缓存；办公室（id = 'office'，Boss 关）逐帧画
+  if (roomId !== 'hallway' && roomId !== 'classroom') { drawBossScene(t); return; }
   const cv = BG_CACHE[roomId];
   if (cv && cv._dpr === DPR && cv.width === canvas.width && cv.height === canvas.height) {
     ctx.drawImage(cv, 0, 0, W, H);
@@ -6975,7 +7014,7 @@ function drawEnemy(e, t, layer) {
     }
     const airborne = !e.grounded || e.state === 'launched';
     kk3d.renderEnemy(e.type, e.x, drawY, {
-      ctx, facing: e.facing, scale: dsc, state: e.state,
+      ctx, uid: e.uid, facing: e.facing, scale: dsc, state: e.state,
       attack: kkAtk, moving: !!e.moving, walkPhase: e.walkPhase || 0,
       hurtFlash: e.hurtFlash > 0, glint: isRedInv || e.state === 'redflash' || e.state === 'phase',
       redGlow: isRedInv || e.state === 'redflash' || e.state === 'phase',
@@ -10101,7 +10140,7 @@ function drawTitleScene(t) {
     text('尚无最佳记录 · 第一节课间等你来战', W / 2, 664, 17, INK_SOFT, 'center', '"KaiTi","Microsoft YaHei",serif', '700');
   }
   // 版本角标
-  text('v0.9.5 P1 · 3D 角色单次批量渲染 + 背景缓存（性能优化）· 手机触屏可玩 · 血满 / 蓝满也能喝 · 清场后掉落道具保留可拾取 · ' + CFG.rulesetId, W - 20, H - 12, 12, 'rgba(38,34,31,.5)', 'right', '"Consolas",monospace', '600');
+  text('v0.9.6 P1 · 修复同屏同类敌人透明 / Boss 关背景丢失 · 3D 角色单次批量渲染 + 背景缓存（性能优化）· 手机触屏可玩 · 血满 / 蓝满也能喝 · 清场后掉落道具保留可拾取 · ' + CFG.rulesetId, W - 20, H - 12, 12, 'rgba(38,34,31,.5)', 'right', '"Consolas",monospace', '600');
 }
 
 /* =====================================================================
