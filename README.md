@@ -1,7 +1,7 @@
 # 下课别走！— 李艺洁的课间生存战
 
 单文件 HTML 横板动作游戏 Demo：Canvas 2D 场景 / 特效 + Three.js + three-vrm 的 3D 动漫风角色（VRoid 底模、赛璐璐 MToon 渲染）+ WebAudio 程序化音效，无外部图片 / 音频资源。
-当前版本：**v0.9.4**（支持键盘 + 手机触屏）。
+当前版本：**v0.9.5**（支持键盘 + 手机触屏；性能优化）。
 
 ## 目录结构
 
@@ -58,6 +58,7 @@
 
 | 版本 | 内容 |
 | --- | --- |
+| v0.9.5 | 性能优化：3D 角色每帧单次批量渲染（原来每个角色各自整屏合成一次）、2D 背景与纸纹叠加层离屏缓存、掉帧时自动降画布分辨率（自适应 DPR，只降不升）；画面与玩法无变化 |
 | v0.9.4 | 手机触屏适配：虚拟按键（多点触控）、横屏提示、点屏幕开始 / 继续、手机像素比封顶 1.5 |
 | v0.9.3 | 血满 / 蓝满也能喝，动画和台词照旧 |
 | v0.9.2 | 修复清场后掉落道具消失；道具不再 26 秒后消失 |
@@ -99,7 +100,7 @@
 
 ## 远端仓库（GitHub）
 
-- 仓库地址：https://github.com/cxxssg/zhapi-LYJ （SSH：`git@github.com:cxxssg/zhapi-LYJ.git`），主分支 `main`，已打标签 `v0.9.4`。
+- 仓库地址：https://github.com/cxxssg/zhapi-LYJ （SSH：`git@github.com:cxxssg/zhapi-LYJ.git`），主分支 `main`，当前标签 `v0.9.5`。
 - 本机 SSH 密钥（`~/.ssh/id_ed25519`）已验证对应 GitHub 账号 **cxxssg**。
 - 协作者首次拉代码：
   ```powershell

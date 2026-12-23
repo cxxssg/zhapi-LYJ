@@ -156,7 +156,7 @@
    KK3D v0.6 —— 多角色 3D 动漫风渲染层（VRoid AvatarSample_C 动漫人形 + three-vrm MToon 赛璐璐）
    · 以 AvatarSample_C 为底模：主角用底模本体；4 小怪 + 铁头老师用 SkeletonUtils 克隆出的独立 actor
      （独立骨架 / 几何 / 材质，按角色换色、体型变形、发型配件、手持道具）
-   · 离屏 WebGL 渲染 → 主画布 drawImage 合成；每次 render 只把当前 actor 挂进 wrap 渲染
+   · 离屏 WebGL 渲染 → 主画布 drawImage 合成；v0.9.5 起所有角色同一场景一次渲染（batch + flush）
    · 主角：世界空间姿态引擎（IK 四肢 + 世界增量旋转躯干）+ 程序化动作状态机
    · 敌人：待机/移动/白招变体/红招/受击/击飞/破绽/转阶段 姿态库
    ===================================================================== */
@@ -216,7 +216,7 @@ for (const sd of ['left', 'right']) {
 const FACE = { eyeY: 1.603, eyeX: 0.043, eyeZ: 0.128, lensW: 0.054, lensH: 0.038, rim: 0.008, rimD: 0.012 };
 
 const KK = {
-  ready: false, error: null, version: 'kk3d-0.6', renderAt: () => false, renderEnemy: () => false, hasActor: () => false,
+  ready: false, error: null, version: 'kk3d-0.9.5', renderAt: () => false, renderEnemy: () => false, flush: () => 0, hasActor: () => false,
   _stat: { render: 0, pose: 0, animT: 0, state: '', error: null, blend: 0 }
 };
 window.KK3D = KK;
@@ -240,7 +240,7 @@ const texCache = {};
 function initStage() {
   const stage = document.createElement('canvas');
   stage.width = W; stage.height = H;
-  renderer = new THREE.WebGLRenderer({ canvas: stage, alpha: true, antialias: true, premultipliedAlpha: true });
+  renderer = new THREE.WebGLRenderer({ canvas: stage, alpha: true, antialias: true, premultipliedAlpha: true, powerPreference: 'high-performance' });
   renderer.setPixelRatio(1);
   renderer.setSize(W, H, false);
   renderer.setClearColor(0x000000, 0);
@@ -1939,23 +1939,48 @@ function enemyPoseFor(A, o, t) {
    ===================================================================== */
 KK.renderAt = renderAt;
 KK.renderEnemy = renderEnemy;
+KK.flush = flushBatch;
 KK.hasActor = key => !!(actors[key] && actors[key].ready);
 KK.dbg = key => (actors[key] && actors[key].dbg) || null;
 KK._actors = actors;
 
+/* v0.9.5 性能：不再「每个角色各清屏 + 各渲染一次 + 各整屏 drawImage 一次」。
+   renderAt / renderEnemy 只把角色登记进本帧批次；render() 调一次 KK.flush(ctx)，
+   所有 3D 角色放进同一场景按入队顺序错开 z 深（越晚入队越靠前显示），
+   一帧只 clear / render / drawImage 各一次。 */
+const batch = [];
 function renderAt(x, y, opts) {
-  return renderActor(actors.player, x, y, opts);
+  return queueActor('player', x, y, opts);
 }
 function renderEnemy(type, x, y, opts) {
-  return renderActor(actors[type], x, y, opts);
+  return queueActor(type, x, y, opts);
 }
-function renderActor(A, x, y, opts) {
-  try { return renderActorInner(A, x, y, opts); }
-  catch (e) { KK.lastError = String(e && e.stack || e); console.error('KK3D render error:', A && A.key, e); return false; }
+function queueActor(key, x, y, opts) {
+  if (!KK.ready) return false;
+  const A = actors[key];
+  if (!A || !A.ready || !A.holder) return false;
+  batch.push({ A, x, y, opts: opts || {} });
+  return true;
 }
-function renderActorInner(A, x, y, opts) {
+function flushBatch(c2d) {
+  const n = batch.length;
+  if (!n) return 0;
+  for (const k in actors) { const Hd = actors[k].holder; if (Hd) Hd.visible = false; }
+  const z0 = -480, dz = 240;
+  for (let i = 0; i < n; i++) {
+    const it = batch[i];
+    try { prepareActor(it.A, it.x, it.y, it.opts, z0 + i * dz); }
+    catch (e) { KK.lastError = String(e && e.stack || e); console.error('KK3D render error:', it.A && it.A.key, e); }
+  }
+  KK._stat.render += n;
+  renderer.render(scene, cam); // autoClear 默认开：render 内部清一次即可，不再额外 clear
+  const c = c2d || window.__xkbzCtx || null;
+  if (c) c.drawImage(renderer.domElement, 0, 0, W, H);
+  batch.length = 0;
+  return n;
+}
+function prepareActor(A, x, y, opts, z) {
   if (!KK.ready || !A || !A.ready) return false;
-  KK._stat.render++;
   opts = opts || {};
   const now = performance.now();
   const an = A.anim;
@@ -1994,10 +2019,11 @@ function renderActorInner(A, x, y, opts) {
 
   const facing = opts.facing === -1 ? -1 : 1;
   const scale = PX * (opts.scale || 1);
-  if (wrap.userData.cur !== A) { wrap.clear(); wrap.add(A.scene); wrap.userData.cur = A; }
-  wrap.position.set(x, H - y, 0);
-  wrap.scale.setScalar(scale);
-  wrap.rotation.set(-tilt, facing * (opts.rotY != null ? opts.rotY : ROT_3Q), roll, 'YXZ');
+  const holder = A.holder;
+  holder.visible = true;
+  holder.position.set(x, H - y, z);
+  holder.scale.setScalar(scale);
+  holder.rotation.set(-tilt, facing * (opts.rotY != null ? opts.rotY : ROT_3Q), roll, 'YXZ');
 
   applyPose(A, pose);
   if (A.isBase) baseVrm.update(Math.min(0.05, pdt * (ts > 0 ? Math.min(1, ts) : 0)));
@@ -2009,7 +2035,7 @@ function renderActorInner(A, x, y, opts) {
     for (const bn of ['leftHand', 'rightHand', 'head', 'leftUpperArm', 'rightUpperArm', 'leftFoot', 'rightFoot']) {
       if (!A.norm[bn]) continue;
       dv.setFromMatrixPosition(A.norm[bn].matrixWorld);
-      dv.sub(wrap.position).divideScalar(wrap.scale.x);
+      dv.sub(holder.position).divideScalar(holder.scale.x);
       A.dbg[bn] = [+dv.x.toFixed(3), +dv.y.toFixed(3), +dv.z.toFixed(3)];
     }
   }
@@ -2021,11 +2047,6 @@ function renderActorInner(A, x, y, opts) {
     else if (gl) m.emissive.setRGB(rg ? 0.36 : 0.16, rg ? 0.05 : 0.12, rg ? 0.03 : 0.035);
     else m.emissive.setRGB(0, 0, 0);
   }
-
-  renderer.clear();
-  renderer.render(scene, cam);
-  const c2d = opts.ctx || window.__xkbzCtx || null;
-  if (c2d) c2d.drawImage(renderer.domElement, 0, 0, W, H);
   return true;
 }
 
@@ -2102,6 +2123,11 @@ function setupActor(key, spec, cloneScene) {
     for (const m of mats) { if (m && m.emissive && !m.isOutline) A.mats.add(m); }
   });
   wrap.remove(A.scene);
+  // v0.9.5：每个角色一个常驻 holder（场景里只挂一次），批量渲染时只改 holder 的位姿与 z 深
+  A.holder = new THREE.Group();
+  A.holder.add(A.scene);
+  A.holder.visible = false;
+  scene.add(A.holder);
   A.ready = true;
   actors[key] = A;
 }
@@ -2450,12 +2476,18 @@ const ctx = canvas.getContext('2d');
 const IS_TOUCH = !!((window.matchMedia && matchMedia('(pointer: coarse)').matches) || (navigator.maxTouchPoints > 0) || ('ontouchstart' in window));
 const TOUCH_UI = IS_TOUCH || /[?&#]touch=1/.test(location.href);
 let DPR = 1;
-function resizeCanvas() {
-  // 手机像素比封顶 1.5（桌面仍 2），避免高分辨率手机 2D + 3D 双画布过重
-  DPR = clamp(window.devicePixelRatio || 1, 1, IS_TOUCH ? 1.5 : 2);
+let DPR_MAX = 1;
+function applyCanvasDPR(d) {
+  DPR = clamp(d, 1, DPR_MAX);
   canvas.width = Math.round(W * DPR);
   canvas.height = Math.round(H * DPR);
   ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+}
+function resizeCanvas() {
+  // 手机像素比封顶 1.5（桌面仍 2），避免高分辨率手机 2D + 3D 双画布过重；
+  // v0.9.5：实际运行中若持续掉帧，autoTuneResolution() 还会自动把 DPR 降档（只降不升）
+  DPR_MAX = clamp(window.devicePixelRatio || 1, 1, IS_TOUCH ? 1.5 : 2);
+  applyCanvasDPR(DPR_MAX);
 }
 resizeCanvas();
 window.addEventListener('resize', resizeCanvas);
@@ -4532,11 +4564,33 @@ function drawBossScene(t) {
   drawPaperVignette(0.34);
 }
 
+/* v0.9.5 性能：走廊 / 教室两张静态背景首帧画一次后缓存成离屏位图，之后每帧只贴一次图；
+   唯一会动的挂钟指针在贴图后单独重画。天台（飘云 / 风线 / 太阳光）与办公室（粉笔灰）逐帧绘制不缓存。 */
+const BG_CACHE = {};
 function drawBackground(roomId, t) {
-  if (roomId === 'hallway') drawHallwayScene(t);
-  else if (roomId === 'classroom') drawClassroomScene(t);
-  else if (roomId === 'rooftop') drawRooftopScene(t);
-  else drawBossScene(t);
+  if (roomId === 'rooftop') { drawRooftopScene(t); return; }
+  if (roomId === 'boss') { drawBossScene(t); return; }
+  const cv = BG_CACHE[roomId];
+  if (cv && cv._dpr === DPR && cv.width === canvas.width && cv.height === canvas.height) {
+    ctx.drawImage(cv, 0, 0, W, H);
+    if (roomId === 'hallway') drawClock(628, 128, 26, t);
+    else if (roomId === 'classroom') drawClock(668, 112, 23, t);
+    return;
+  }
+  // 首帧（或分辨率变化）：在去掉震屏位移的干净变换下画静态背景（挂钟按 t=0），再拷进离屏画布
+  ctx.save();
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  if (roomId === 'hallway') drawHallwayScene(0);
+  else if (roomId === 'classroom') drawClassroomScene(0);
+  ctx.restore();
+  const c = document.createElement('canvas');
+  c.width = canvas.width; c.height = canvas.height;
+  c.getContext('2d').drawImage(canvas, 0, 0);
+  c._dpr = DPR;
+  BG_CACHE[roomId] = c;
+  ctx.drawImage(c, 0, 0, W, H);
+  if (roomId === 'hallway') drawClock(628, 128, 26, t);
+  else if (roomId === 'classroom') drawClock(668, 112, 23, t);
 }
 
 /* ---------- 平台 ---------- */
@@ -6876,19 +6930,33 @@ function getEnemyPose(e, t) {
   }
   return e.moving ? poseRun(e.walkPhase) : poseIdle(t);
 }
-function drawEnemy(e, t) {
+function drawEnemy(e, t, layer) {
   if (e.dead) return;
   const rig = RIGS[e.type];
   if (!rig) return;
   rig.scale = e.cfg.scale || 1;
-  const pose = getEnemyPose(e, t);
   const drawY = e.y + (e.leapOffsetY || 0);
   const isRedInv = e.attack && e.attack.red && e.attack.invincible;
   // v0.6：敌人 3D 动漫人形（VRM 克隆 actor：独立骨架 / 换色 / 体型 / 发型 / 道具）
   const kk3d = window.KK3D;
-  if (kk3d && kk3d.ready && kk3d.hasActor(e.type)) {
+  const use3D = !!(kk3d && kk3d.ready && kk3d.hasActor(e.type));
+  if (use3D) {
     // 3D 展示比例：在 cfg.scale 基础上略放大，让 3D 人形与主角（151px）体量一致；Boss 更魁梧
     const dsc = (e.cfg.scale || 1) * (e.isBoss ? 1.2 : 1.12);
+    // v0.9.5：3D 角色拆两层，配合 KK3D 批量渲染（一帧一次 WebGL 渲染）：
+    //   'pre'  = 角色身后的接地影 / 红光环 + 登记进本帧 3D 批次
+    //   'post' = 角色身前的受击白圈 / 血条意图条
+    const drawFront = () => {
+      if (e.hurtFlash > 0) {
+        ctx.save(); ctx.globalAlpha = Math.min(0.45, e.hurtFlash * 3);
+        ctx.strokeStyle = '#fff'; ctx.lineWidth = 3;
+        const hh = e.cfg.hurtH || 112;
+        ctx.beginPath(); ctx.ellipse(e.x, drawY - hh * 0.52, 40 * dsc, hh * 0.58, 0, 0, Math.PI * 2); ctx.stroke();
+        ctx.restore();
+      }
+      drawEnemyOverhead(e, t, drawY, drawY - dsc * 168 - 6);
+    };
+    if (layer === 'post') { drawFront(); return; }
     e._kkScale = dsc;
     drawEnemyShadow3D(e, drawY);
     if (isRedInv || e.state === 'redflash' || e.state === 'phase') drawRedAura(e, t);
@@ -6914,16 +6982,11 @@ function drawEnemy(e, t) {
       stagger: e.stagger || 0, roll: airborne ? (e.spin || 0) : 0,
       time: t, timeScale: animScale
     });
-    if (e.hurtFlash > 0) {
-      ctx.save(); ctx.globalAlpha = Math.min(0.45, e.hurtFlash * 3);
-      ctx.strokeStyle = '#fff'; ctx.lineWidth = 3;
-      const hh = e.cfg.hurtH || 112;
-      ctx.beginPath(); ctx.ellipse(e.x, drawY - hh * 0.52, 40 * dsc, hh * 0.58, 0, 0, Math.PI * 2); ctx.stroke();
-      ctx.restore();
-    }
-    drawEnemyOverhead(e, t, drawY, drawY - dsc * 168 - 6);
+    if (layer !== 'pre') drawFront(); // 一次性调用（无 layer）时立即补齐叠层；'pre' 等 flush 后的 'post'
     return;
   }
+  if (layer === 'post') return;       // 2D 回退路径在 pre 已经整体画完
+  const pose = getEnemyPose(e, t);
   // 红光光环（身体后方）
   if (isRedInv || e.state === 'redflash' || e.state === 'phase') drawRedAura(e, t);
   const opts = {
@@ -7410,9 +7473,13 @@ function getPlayerPose(t) {
   }
   return pose;
 }
-function drawPlayer(t) {
+function drawPlayer(t, layer) {
   if (!player) return;
   const rig = RIGS.player; rig.scale = 1;
+  const kk3d = window.KK3D;
+  const use3D = !!(kk3d && kk3d.ready);
+  // v0.9.5：与敌人一致的批量渲染分层：'pre' = 接地影 + 登记 3D；'post' = 角色前的 2D 叠层
+  if (use3D && layer === 'post') { drawPlayerFront(t); return; }
   const pose = getPlayerPose(t);
   const glint = playerParryActive() || player.state === 'ult' || player.state === 'kick';
   function drawFootShadow() {
@@ -7420,8 +7487,7 @@ function drawPlayer(t) {
     const w = player.grounded ? 46 : 34;
     fxDust(player.x, player.y + 4, w, player.grounded ? 10 : 7, 0.55, '#161210');
   }
-  const kk3d = window.KK3D;
-  if (kk3d && kk3d.ready) {
+  if (use3D) {
     // v0.5：VRM 动漫人形主角（three-vrm + MToon 赛璐璐描边）改造李艺洁 + 世界空间 IK 姿态引擎
     drawFootShadow();
     const animScale = (game.hitstop > 0 || game.state === 'paused') ? 0 : (game.slowmo > 0 ? 0.3 : 1);
@@ -7435,7 +7501,10 @@ function drawPlayer(t) {
         time: t, timeScale: animScale, glint, hurtFlash: player.hurtFlash > 0
       });
     }
-  } else if (kk3d && !kk3d.ready && !kk3d.error) {
+    if (layer !== 'pre') drawPlayerFront(t);
+    return;
+  }
+  if (kk3d && !kk3d.ready && !kk3d.error) {
     // v0.7：3D 角色仍在加载 —— 只画柔影 + 细占位环，绝不闪回旧 PLAYER3D 黏土模型
     drawFootShadow();
     fxRing(player.x, player.y - 78, 30, 2, fxTone('white').hi, 0.5, 1.7);
@@ -7463,6 +7532,12 @@ function drawPlayer(t) {
       drawFighter(player.x, drawY, player.facing, rig, pose, opts);
     }
   }
+  // 非批量模式（加载占位 / 2D 回退）：叠层直接画在这里
+  drawPlayerFront(t);
+}
+// 主角身前的 2D 叠层（v0.9.5 起从 drawPlayer 抽出，3D 批量渲染在 flush 之后调用）
+function drawPlayerFront(t) {
+  if (!player) return;
   // v0.9：使用道具动画（2D 手持道具：扎啤直饮 / 白酒倒分酒器再喝）叠在角色前面
   if (player.state === 'item' && !player.dead) drawItemUse(t);
   // 大招金色光环（v0.7）：柔光背影 + 两道细金环 + 上升光点（去掉虚线环与“？”乱飞）
@@ -9905,12 +9980,24 @@ function drawHitboxDebug() {
   for (const p of projectiles) { ctx.beginPath(); ctx.arc(p.x, p.y, p.r + 6, 0, Math.PI * 2); ctx.stroke(); }
   ctx.restore();
 }
+// v0.9.5 性能：纸纹 + 暗角叠加层是画面里唯一每帧都不变的全屏层，缓存成离屏位图，每帧一次贴图
+let _paperOvCv = null, _paperOvDpr = 0, _paperOvW = 0;
 function drawPaperOverlay() {
+  if (!_paperOvCv || _paperOvDpr !== DPR || _paperOvW !== canvas.width) {
+    _paperOvDpr = DPR; _paperOvW = canvas.width;
+    const c = document.createElement('canvas');
+    c.width = canvas.width; c.height = canvas.height;
+    const g = c.getContext('2d');
+    g.setTransform(DPR, 0, 0, DPR, 0, 0);
+    g.globalAlpha = 0.28; g.fillStyle = paperPattern; g.fillRect(0, 0, W, H);
+    const rg = g.createRadialGradient(W / 2, H / 2, H * 0.36, W / 2, H / 2, H * 0.9);
+    rg.addColorStop(0, 'rgba(40,30,20,0)'); rg.addColorStop(1, 'rgba(40,30,20,.2)');
+    g.globalAlpha = 1; g.fillStyle = rg; g.fillRect(0, 0, W, H);
+    _paperOvCv = c;
+  }
   ctx.save();
-  ctx.globalAlpha = 0.28; ctx.fillStyle = paperPattern; ctx.fillRect(0, 0, W, H);
-  const g = ctx.createRadialGradient(W / 2, H / 2, H * 0.36, W / 2, H / 2, H * 0.9);
-  g.addColorStop(0, 'rgba(40,30,20,0)'); g.addColorStop(1, 'rgba(40,30,20,.2)');
-  ctx.globalAlpha = 1; ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+  ctx.globalAlpha = 1;
+  ctx.drawImage(_paperOvCv, 0, 0, W, H);
   ctx.restore();
 }
 
@@ -9941,6 +10028,7 @@ function drawTitleScene(t) {
   if (titleReady) {
     kkTitle.renderAt(1110, 652, { ctx, facing: -1, scale: 1.55, state: 'guard', stateTime: 5, time: t, glint: false, timeScale: 1 });
   }
+  if (titleReady && typeof kkTitle.flush === 'function') kkTitle.flush(ctx); // v0.9.5：封面两位 3D 角色合并为一次渲染
   if (!titleReady) {
     // 3D 模型加载中：虚线椭圆占位 + 一行小字（不展示任何旧模型）
     ctx.save();
@@ -10013,7 +10101,7 @@ function drawTitleScene(t) {
     text('尚无最佳记录 · 第一节课间等你来战', W / 2, 664, 17, INK_SOFT, 'center', '"KaiTi","Microsoft YaHei",serif', '700');
   }
   // 版本角标
-  text('v0.9.4 P1 · 手机触屏可玩（虚拟按键 + 横屏适配）· 血满 / 蓝满也能喝 · 清场后掉落道具保留可拾取 · ' + CFG.rulesetId, W - 20, H - 12, 12, 'rgba(38,34,31,.5)', 'right', '"Consolas",monospace', '600');
+  text('v0.9.5 P1 · 3D 角色单次批量渲染 + 背景缓存（性能优化）· 手机触屏可玩 · 血满 / 蓝满也能喝 · 清场后掉落道具保留可拾取 · ' + CFG.rulesetId, W - 20, H - 12, 12, 'rgba(38,34,31,.5)', 'right', '"Consolas",monospace', '600');
 }
 
 /* =====================================================================
@@ -10513,18 +10601,39 @@ function render() {
     drawExitGate(t);
     drawUltBackdrop(t);
     drawTelegraphs(t);
-    for (const e of enemies) drawEnemy(e, t);
-    drawHazards(t);
-    drawProjectiles(t);
-    drawPickups(t);
-    drawPlayer(t);
-    drawPlayerOrbs(t);
-    drawEffects(t);
-    drawParticles();
-    drawHitboxDebug();
-    drawPopups();
-    drawPickupTags(t);
-    drawSayBubble(t);
+    const kkBatch = window.KK3D;
+    if (kkBatch && kkBatch.ready && typeof kkBatch.flush === 'function') {
+      // v0.9.5 性能：所有 3D 角色（敌人 + 主角）合并成一次 WebGL 渲染
+      // 先画角色身后的 2D 层（接地影 / 光环）→ 一次 flush（clear + render + drawImage）→ 再画角色身前的 2D 层
+      for (const e of enemies) drawEnemy(e, t, 'pre');
+      drawPlayer(t, 'pre');
+      kkBatch.flush(ctx);
+      for (const e of enemies) drawEnemy(e, t, 'post');
+      drawPlayer(t, 'post');
+      drawPickups(t);
+      drawHazards(t);
+      drawProjectiles(t);
+      drawPlayerOrbs(t);
+      drawEffects(t);
+      drawParticles();
+      drawHitboxDebug();
+      drawPopups();
+      drawPickupTags(t);
+      drawSayBubble(t);
+    } else {
+      for (const e of enemies) drawEnemy(e, t);
+      drawHazards(t);
+      drawProjectiles(t);
+      drawPickups(t);
+      drawPlayer(t);
+      drawPlayerOrbs(t);
+      drawEffects(t);
+      drawParticles();
+      drawHitboxDebug();
+      drawPopups();
+      drawPickupTags(t);
+      drawSayBubble(t);
+    }
     if (game.state === 'playing' || game.state === 'clearing' || game.state === 'upgrade' || game.state === 'dead' || game.state === 'transition') drawHUD(t);
     if (game.state === 'upgrade') drawUpgradeOverlay(t);
     else if (game.state === 'transition') drawTransitionOverlay(t);
@@ -10545,11 +10654,26 @@ function render() {
   drawDebugPanel();
 }
 
+// v0.9.5：自适应分辨率 —— 连续 45 帧平均耗时超过 19.5ms（开始掉帧，60Hz 下低于约 51fps）时把 2D 画布像素比降一档（最低 1.0）。
+// 只降不升、每降一档冷却 3 个统计窗口避免抖动；降档后背景 / 叠加层缓存会按新分辨率自动重建。
+let _afAcc = 0, _afN = 0, _afCool = 0;
+function autoTuneResolution(rawDt) {
+  if (document.hidden || rawDt <= 0 || rawDt > 0.25) return;
+  _afAcc += rawDt; _afN++;
+  if (_afN < 45) return;
+  const avg = _afAcc / _afN; _afAcc = 0; _afN = 0;
+  if (_afCool > 0) { _afCool--; return; }
+  if (avg > 0.0195 && DPR > 1.01) {
+    applyCanvasDPR(Math.max(1, DPR - 0.25));
+    _afCool = 2;
+  }
+}
 function frame(now) {
   requestAnimationFrame(frame);
   let dtReal = (now - lastFrame) / 1000;
   lastFrame = now;
   if (!isFinite(dtReal) || dtReal < 0) dtReal = 0;
+  autoTuneResolution(dtReal);
   dtReal = Math.min(dtReal, 0.05);
   fpsAcc += dtReal; fpsFrames++;
   if (fpsAcc >= 0.5) { debugFps = Math.round(fpsFrames / fpsAcc); fpsAcc = 0; fpsFrames = 0; }
