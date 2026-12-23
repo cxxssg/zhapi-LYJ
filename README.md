@@ -99,15 +99,19 @@
 
 ## 远端仓库（GitHub）
 
-本机 SSH 密钥（`~/.ssh/id_ed25519`）已验证对应 GitHub 账号 **cxxssg**。首次接入：
-
-```powershell
-# 1) 在 GitHub 网页新建一个空仓库（不要勾选 README / .gitignore / License）：https://github.com/new
-# 2) 绑定远端并推送（把 <repo> 换成你新建的仓库名）
-cd "D:\DoubaoWork\项目\ai gta"
-git remote add origin git@github.com:cxxssg/<repo>.git
-git push -u origin main --tags
-```
+- 仓库地址：https://github.com/cxxssg/zhapi-LYJ （SSH：`git@github.com:cxxssg/zhapi-LYJ.git`），主分支 `main`，已打标签 `v0.9.4`。
+- 本机 SSH 密钥（`~/.ssh/id_ed25519`）已验证对应 GitHub 账号 **cxxssg**。
+- 协作者首次拉代码：
+  ```powershell
+  git clone git@github.com:cxxssg/zhapi-LYJ.git
+  # 或 HTTPS：git clone https://github.com/cxxssg/zhapi-LYJ.git
+  ```
+- 本机重新绑定远端（换机器时用）：
+  ```powershell
+  cd "D:\DoubaoWork\项目\ai gta"
+  git remote add origin git@github.com:cxxssg/zhapi-LYJ.git
+  git push -u origin main --tags
+  ```
 
 **邀请别人协同开发**：
 
