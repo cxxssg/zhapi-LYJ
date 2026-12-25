@@ -1,28 +1,40 @@
 # 下课别走！— 李艺洁的课间生存战
 
 单文件 HTML 横板动作游戏 Demo：Canvas 2D 场景 / 特效 + Three.js + three-vrm 的 3D 动漫风角色（支持 Q 版漫画程序化建模与 VRoid 经典底模切换）+ WebAudio 程序化音效，无外部图片 / 音频资源。
-当前版本：**v0.9.9**（支持键盘 + 手机触屏；Q 版漫画 3D 主角与独立选人换装悬浮窗、溢出酒隐藏 Buff、大招与双酒时停脸部特写 Cut-in、实时性能面板）。
+当前版本：**v1.0 轮回校园**（支持键盘 + 手机触屏；14 轮肉鸽闯关、3 Boss、难度 / 武器 / 装备 / 顿悟构筑、小卖部与支线摊位、主动装备「憋k憋」、全 UI 设计令牌改版）。
+
+## 在线试玩（GitHub Pages）
+
+- **直达链接**：https://cxxssg.github.io/zhapi-LYJ/ （根目录 `index.html` 自动跳到 `下课别走.html`；手机请横屏游玩；想直接开触屏界面可在地址后加 `?touch=1`）
+- **和 git 绑定**：线上页面就是 GitHub 托管的仓库内 `下课别走.html`，每次 `git push origin main` 后约 1 分钟自动更新，不需要重新上传。
+- **首次启用（只需做一次）**：仓库 `Settings → Pages → Build and deployment → Source` 选 `Deploy from a branch` → `Branch` 选 `main`、目录选 `/ (root)` → `Save`。根目录已放好 `index.html` 入口页和 `.nojekyll`（关闭 Jekyll 构建），不需要任何构建步骤。
+- 说明：之前发过的 `aka.doubaocdn.com/s/...` 是豆包临时静态快照，只代表上传那一刻的版本，不会随 git 更新；以后统一用上面的 Pages 链接即可。
 
 ## 目录结构
 
 | 路径 | 说明 |
 | --- | --- |
-| `xiake-biezou-demo/下课别走.html` | **游戏本体**（单文件，约 1.3 万行：CSS、KK3D 3D 渲染模块、主游戏脚本都在里面） |
+| `下课别走.html` | **游戏本体**（单文件，约 1.6 万行：CSS、KK3D 3D 渲染模块、主游戏脚本都在里面） |
+| `index.html` | GitHub Pages 入口页：自动跳转到 `下课别走.html`（支持带入 `?touch=1` 等参数） |
+| `.nojekyll` | 告诉 GitHub Pages 按纯静态文件发布（不走 Jekyll） |
+| `xiake-biezou-demo/下课别走.html` | 早期 v0.9 的旧副本（只作留档，开发请改根目录本体） |
+| `docs/` | 轮回校园设计文档、小怪与 Boss 动作模组方案 |
 | `ringrunner.html` | 另一个单文件小游戏 Demo《星环疾行 RINGRUNNER》（早期试验） |
 | `examples/` | 示例 3D 素材（`flange.glb` 等，早期试验用） |
 | `tools/check.ps1` | 提交前自检脚本：提取两个内联 `<script>` 并用 `node --check` 做语法检查 |
+| `tools/rg-*.js` | 轮回校园回归测试与截图脚本（`rg-smoke` / `rg-buff-test` / `rg-slot-test` / `rg-shots2` / `rg-touch-test` 等） |
 | `README.md` | 本文件 |
 
 ## 运行
 
-- 直接用浏览器打开 `xiake-biezou-demo/下课别走.html` 即可（双击或拖进浏览器）。
+- 直接用浏览器打开根目录 `下课别走.html` 即可（双击或拖进浏览器）。
 - 3D 角色模型从 jsDelivr CDN 加载（`three@0.187.0`、`@pixiv/three-vrm@3.6.1`、`AvatarSample_C.vrm`），**首次打开需联网等几秒**“3D 角色加载中…”。
 - 手机浏览器打开：自动识别触屏并显示虚拟按键，请横屏游玩；电脑上想预览触屏界面，在地址后加 `?touch=1`。
 - 也可以本地起静态服务（可选）：
   ```powershell
-  cd "D:\DoubaoWork\项目\ai gta"
+  cd "D:\DoubaoWork\项目\扎啤李艺洁"
   python -m http.server 8000
-  # 浏览器访问 http://localhost:8000/xiake-biezou-demo/下课别走.html
+  # 浏览器访问 http://localhost:8000/下课别走.html （或 http://localhost:8000/ 自动跳转）
   ```
 
 ## 操作
@@ -104,11 +116,11 @@
 - 遇到冲突不要整文件覆盖，用 VS Code 的冲突视图逐段合并，合并后必须过 `tools/check.ps1` 并实机验证；
 - 如果以后功能继续膨胀，可以再评估拆分为多个 js 文件 + 构建脚本。
 
-**线上发布（可选，不影响 git 协作）**：`lark-cli apps +deploy --file-path ./下课别走.html --app-id app_17mdv26gfyx`。
+**线上发布（GitHub Pages，随 git 自动更新）**：推送到 `main` 后，GitHub Pages 会自动发布仓库根目录（`index.html` 入口 → `下课别走.html`），线上地址 https://cxxssg.github.io/zhapi-LYJ/ 。首次需要到仓库 `Settings → Pages` 打开一次（详见开头「在线试玩」）。
 
 ## 远端仓库（GitHub）
 
-- 仓库地址：https://github.com/cxxssg/zhapi-LYJ （SSH：`git@github.com:cxxssg/zhapi-LYJ.git`），主分支 `main`，当前版本 `v0.9.9`。
+- 仓库地址：https://github.com/cxxssg/zhapi-LYJ （SSH：`git@github.com:cxxssg/zhapi-LYJ.git`），主分支 `main`，当前版本 `v1.0 轮回校园`；GitHub Pages 线上地址：https://cxxssg.github.io/zhapi-LYJ/ 。
 - 本机 SSH 密钥（`~/.ssh/id_ed25519`）已验证对应 GitHub 账号 **cxxssg**。
 - 协作者首次拉代码：
   ```powershell
@@ -117,7 +129,7 @@
   ```
 - 本机重新绑定远端（换机器时用）：
   ```powershell
-  cd "D:\DoubaoWork\项目\ai gta"
+  cd "D:\DoubaoWork\项目\扎啤李艺洁"
   git remote add origin git@github.com:cxxssg/zhapi-LYJ.git
   git push -u origin main --tags
   ```
