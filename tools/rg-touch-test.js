@@ -45,6 +45,34 @@ const URL = 'file:///' + path.resolve(__dirname, '..', '下课别走.html').repl
   chk('点卡片进入战斗', (await ev(() => window.__rg.info().state)) === 'playing');
   await wait(500);
   chk('战斗中虚拟按键显示', await ev(() => document.body.classList.contains('pad-on')));
+  // 跳跃键已移除：右侧不再有「跳」，统一用摇杆上推跳跃
+  const padBtns = await ev(() => Array.from(document.querySelectorAll('#pad .tb[data-act]')).map(b => b.dataset.act));
+  chk('右侧「跳」键已移除（只保留摇杆上推跳跃）', !padBtns.includes('jump') && padBtns.includes('ult') && padBtns.includes('backstep') && padBtns.includes('punch'), padBtns);
+  // 右侧按键互不重叠，也不压到摇杆 / 底部道具行
+  const padOverlap = await ev(() => {
+    const hit = (a, b) => !(a.right <= b.left || a.left >= b.right || a.bottom <= b.top || a.top >= b.bottom);
+    const R = sel => document.querySelector(sel).getBoundingClientRect();
+    const acts = ['ult', 'backstep', 'guard', 'punch', 'pickup'];
+    const boxes = acts.map(a => [a, R('.tb[data-act="' + a + '"]')]);
+    const bad = [];
+    for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) if (hit(boxes[i][1], boxes[j][1])) bad.push(boxes[i][0] + '+' + boxes[j][0]);
+    const jz = R('#joy'), pc = R('#padC');
+    boxes.forEach(([n, b]) => { if (hit(b, jz)) bad.push(n + '+joy'); if (hit(b, pc)) bad.push(n + '+padC'); });
+    return bad;
+  });
+  chk('右侧按键排布不重叠（问号/闪/防/拳/拾 与 摇杆/道具行）', padOverlap.length === 0, padOverlap);
+  // 问号大招键：未满能量 → 内圈进度环 + 百分比；满能量 → 金色渐变 + 光晕 + 呼吸/扫光动画 + 「就绪!」
+  const ultLow = await ev(() => { player.energy = 40; if (typeof updatePadUI === 'function') updatePadUI(); const el = document.querySelector('.tb[data-act="ult"]'); return { cls: el.className, lab: el.querySelector('.ult-lab').textContent, p: el.style.getPropertyValue('--ult-p') }; });
+  await wait(120);
+  const ultHigh = await ev(() => {
+    player.energy = player.maxEnergy; if (typeof updatePadUI === 'function') updatePadUI();
+    const el = document.querySelector('.tb[data-act="ult"]'); const cs = getComputedStyle(el);
+    return { cls: el.className, lab: el.querySelector('.ult-lab').textContent, p: el.style.getPropertyValue('--ult-p'), anim: cs.animationName, bg: cs.backgroundImage, shadow: cs.boxShadow };
+  });
+  chk('问号键未满能量时显示进度百分比（无就绪高亮）', !/ult-ready/.test(ultLow.cls) && ultLow.lab === '40%' && ultLow.p === '40%', ultLow);
+  chk('能量满 → 问号键金色就绪态：金色渐变 + 光晕 + 呼吸/扫光动画 + 「就绪!」', /ult-ready/.test(ultHigh.cls) && ultHigh.lab === '就绪!' && ultHigh.p === '100%' && /ultBreathe/.test(ultHigh.anim) && /gradient/.test(ultHigh.bg) && ultHigh.shadow !== 'none', { cls: ultHigh.cls, lab: ultHigh.lab, p: ultHigh.p, anim: ultHigh.anim });
+  await ev(() => { player.energy = 0; if (typeof updatePadUI === 'function') updatePadUI(); });
+  await wait(80);
   // 摇杆：按住右移 → 松开
   const joyR = await ev(() => { const r = document.getElementById('joy').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2, w: r.width }; });
   const x0 = await ev(() => player.x);
