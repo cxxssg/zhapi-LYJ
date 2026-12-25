@@ -45,7 +45,7 @@
     pointer-events: none; z-index: 20; --u: clamp(40px, 11.2vh, 76px);
   }
   body.touch-ui .tb {
-    pointer-events: auto; position: absolute; display: flex; align-items: center; justify-content: center;
+    pointer-events: auto; position: absolute; z-index: 2; display: flex; align-items: center; justify-content: center;
     padding: 0; margin: 0; border-radius: 50%; border: 2px solid rgba(38,34,31,.78); outline: none;
     background: rgba(250,246,237,.74); color: #26221f; font-weight: 900;
     font-family: "KaiTi","STKaiti","Microsoft YaHei",serif; line-height: 1;
@@ -54,13 +54,45 @@
     transition: transform .06s ease-out, background .06s;
   }
   body.touch-ui .tb.down { background: rgba(255,214,90,.95); transform: scale(.92); }
-  body.touch-ui .tb[data-act="left"] {
-    left: calc(var(--u) * 0.3); bottom: calc(var(--u) * 0.34);
-    width: calc(var(--u) * 1.04); height: calc(var(--u) * 1.04); font-size: calc(var(--u) * 0.5);
+  body.touch-ui #joyZone {
+    position: absolute; left: 0; bottom: 0; width: 34%; height: 56%; z-index: 1;
+    pointer-events: auto; touch-action: none; user-select: none; -webkit-user-select: none;
   }
-  body.touch-ui .tb[data-act="right"] {
-    left: calc(var(--u) * 1.46); bottom: calc(var(--u) * 0.34);
-    width: calc(var(--u) * 1.04); height: calc(var(--u) * 1.04); font-size: calc(var(--u) * 0.5);
+  body.touch-ui #joy {
+    position: absolute; left: calc(var(--u) * 0.34); bottom: calc(var(--u) * 0.32);
+    width: calc(var(--u) * 2.28); height: calc(var(--u) * 2.28); border-radius: 50%;
+    border: 2px solid rgba(38,34,31,.68);
+    background: radial-gradient(circle, rgba(250,246,237,.58) 0%, rgba(250,246,237,.32) 66%, rgba(38,34,31,.08) 100%);
+    box-shadow: inset 0 0 0 1px rgba(255,255,255,.45), 0 2px 0 rgba(38,34,31,.24), 0 4px 12px rgba(0,0,0,.16);
+    pointer-events: none; transition: border-color .08s, background .08s;
+  }
+  body.touch-ui #joy.active {
+    border-color: rgba(38,34,31,.88);
+    background: radial-gradient(circle, rgba(255,232,160,.44) 0%, rgba(250,246,237,.55) 68%, rgba(38,34,31,.12) 100%);
+  }
+  body.touch-ui #joy .ja {
+    position: absolute; font-style: normal; font-size: calc(var(--u) * 0.24); line-height: 1;
+    color: rgba(38,34,31,.38); pointer-events: none; transition: color .08s, transform .08s;
+  }
+  body.touch-ui #joy .ja-u { left: 50%; top: calc(var(--u) * 0.12); transform: translateX(-50%); }
+  body.touch-ui #joy .ja-l { left: calc(var(--u) * 0.12); top: 50%; transform: translateY(-50%); }
+  body.touch-ui #joy .ja-r { right: calc(var(--u) * 0.12); top: 50%; transform: translateY(-50%); }
+  body.touch-ui #joy.dir-u .ja-u { color: #8a6508; transform: translateX(-50%) scale(1.22); }
+  body.touch-ui #joy.dir-l .ja-l { color: #8a6508; transform: translateY(-50%) scale(1.22); }
+  body.touch-ui #joy.dir-r .ja-r { color: #8a6508; transform: translateY(-50%) scale(1.22); }
+  body.touch-ui #joyKnob {
+    position: absolute; left: 50%; top: 50%;
+    width: calc(var(--u) * 0.96); height: calc(var(--u) * 0.96);
+    margin: calc(var(--u) * -0.48) 0 0 calc(var(--u) * -0.48);
+    border-radius: 50%; border: 2px solid rgba(38,34,31,.85);
+    background: radial-gradient(circle at 35% 30%, #fffdf8 0%, rgba(250,246,237,.94) 62%, rgba(214,205,186,.94) 100%);
+    box-shadow: 0 2px 0 rgba(38,34,31,.38), 0 4px 10px rgba(0,0,0,.22);
+    pointer-events: none; will-change: transform;
+    transition: transform .1s ease-out, background .08s;
+  }
+  body.touch-ui #joy.active #joyKnob {
+    transition: background .08s;
+    background: radial-gradient(circle at 35% 30%, #fff3b8 0%, rgba(255,214,90,.96) 65%, rgba(226,174,36,.96) 100%);
   }
   body.touch-ui .tb[data-act="punch"] {
     right: calc(var(--u) * 0.34); bottom: calc(var(--u) * 0.3);
@@ -91,7 +123,7 @@
   }
   body.touch-ui #padC {
     position: absolute; left: 50%; bottom: calc(var(--u) * 0.3); transform: translateX(-50%);
-    display: flex; align-items: center; gap: calc(var(--u) * 0.18); pointer-events: none;
+    z-index: 2; display: flex; align-items: center; gap: calc(var(--u) * 0.18); pointer-events: none;
   }
   body.touch-ui #padC .tb {
     position: static; border-radius: calc(var(--u) * 0.2); height: calc(var(--u) * 0.72);
@@ -127,8 +159,14 @@
     aria-label="下课别走：横板动作游戏 P0 可玩 Demo，使用键盘 A D 移动、W 跳跃、J 拳法、K “没办法”防御/精防、L 后撤步、R 问号攻击；触屏设备使用屏幕虚拟按键"></canvas>
   <!-- v0.9.4：手机触屏虚拟按键（仅触屏设备显示） -->
   <div id="pad" aria-hidden="true">
-    <button class="tb" data-act="left" aria-label="向左移动">◀</button>
-    <button class="tb" data-act="right" aria-label="向右移动">▶</button>
+    <div id="joyZone" aria-label="虚拟摇杆：左右滑动移动，上推跳跃">
+      <div id="joy">
+        <i class="ja ja-u" aria-hidden="true">▲</i>
+        <i class="ja ja-l" aria-hidden="true">◀</i>
+        <i class="ja ja-r" aria-hidden="true">▶</i>
+        <div id="joyKnob" aria-hidden="true"></div>
+      </div>
+    </div>
     <button class="tb" data-act="pickup" aria-label="拾取">拾</button>
     <button class="tb" data-act="ult" aria-label="问号攻击">问</button>
     <button class="tb" data-act="jump" aria-label="跳跃">跳</button>
@@ -3744,11 +3782,13 @@ window.addEventListener('keyup', e => {
 window.addEventListener('blur', () => {
   for (const k in input.keys) input.keys[k] = false;
   input.guardPressAt = -99;
+  resetTouchJoy();
 });
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) {
     for (const k in input.keys) input.keys[k] = false;
     input.guardPressAt = -99;
+    resetTouchJoy();
   }
   lastFrame = performance.now();
 });
@@ -3768,9 +3808,10 @@ canvas.addEventListener('pointerdown', e => {
   input.just.click = true;
 });
 
-/* v0.9.4：手机虚拟按键 —— Pointer Events，多点触控（左手移动 + 右手出招可同时按）
+/* v0.9.4：手机虚拟按键 —— Pointer Events，多点触控（左手摇杆 + 右手出招可同时按）
    逻辑与键盘完全一致：按住 = input.keys[act] 持续为 true，按下瞬间 input.just[act] = true */
 const padItems = [];
+let resetTouchJoy = () => {};
 (function initTouchPad() {
   const padEl = document.getElementById('pad');
   if (!padEl) return;
@@ -3786,6 +3827,102 @@ const padItems = [];
     input.keys[act] = false;
     if (act === 'guard') input.guardPressAt = -99;
   };
+  // 左下横板虚拟摇杆：支持底座直接操控 & 区域内浮动起手；左右丝滑换向，上推触发跳跃
+  const joyZone = document.getElementById('joyZone');
+  const joyEl = document.getElementById('joy');
+  const joyKnob = document.getElementById('joyKnob');
+  if (joyZone && joyEl && joyKnob) {
+    let joyPid = null, joyCx = 0, joyCy = 0, joyMaxR = 40;
+    let joyDir = 0, joyUp = false;
+    const setJoyDir = d => {
+      if (d === joyDir) return;
+      if (joyDir === -1) release('left');
+      else if (joyDir === 1) release('right');
+      joyDir = d;
+      if (d === -1) press('left');
+      else if (d === 1) press('right');
+      joyEl.classList.toggle('dir-l', d === -1);
+      joyEl.classList.toggle('dir-r', d === 1);
+    };
+    const setJoyUp = up => {
+      if (up === joyUp) return;
+      joyUp = up;
+      if (up) press('jump');
+      else release('jump');
+      joyEl.classList.toggle('dir-u', up);
+    };
+    const updateJoy = (cx, cy) => {
+      let dx = cx - joyCx, dy = cy - joyCy;
+      const dist = Math.hypot(dx, dy);
+      if (dist > joyMaxR) {
+        const s = joyMaxR / dist;
+        dx *= s; dy *= s;
+      }
+      joyKnob.style.transform = `translate3d(${dx.toFixed(1)}px, ${dy.toFixed(1)}px, 0)`;
+      const nx = dx / joyMaxR, ny = dy / joyMaxR;
+      // 水平带轻微滞回死区：推过 0.24 触发，回到 0.15 以内松开，左右切换即时无卡顿
+      let nd = joyDir;
+      if (nx <= -0.24) nd = -1;
+      else if (nx >= 0.24) nd = 1;
+      else if (Math.abs(nx) < 0.15) nd = 0;
+      setJoyDir(nd);
+      // 上推触发跳跃（阈值偏高防误触，右手「跳」键保留可独立使用）
+      if (!joyUp && ny <= -0.62) setJoyUp(true);
+      else if (joyUp && ny > -0.42) setJoyUp(false);
+    };
+    resetTouchJoy = () => {
+      setJoyDir(0);
+      setJoyUp(false);
+      joyPid = null;
+      joyEl.classList.remove('active', 'dir-l', 'dir-r', 'dir-u');
+      joyKnob.style.transform = '';
+      joyEl.style.left = '';
+      joyEl.style.top = '';
+      joyEl.style.bottom = '';
+    };
+    const joyDown = e => {
+      e.preventDefault(); e.stopPropagation();
+      if (joyPid !== null) return;
+      joyPid = e.pointerId;
+      const zr = joyZone.getBoundingClientRect();
+      const jr = joyEl.getBoundingClientRect();
+      const jw = jr.width, jh = jr.height;
+      joyMaxR = Math.max(24, jw * 0.34);
+      const restCx = jr.left + jw / 2, restCy = jr.top + jh / 2;
+      if (Math.hypot(e.clientX - restCx, e.clientY - restCy) <= jw * 0.56) {
+        // 点在固定圆盘内：保持底座不跳动，中心即为圆盘中心
+        joyCx = restCx; joyCy = restCy;
+      } else {
+        // 点在左下热区空白处：浮动定位到手指位置（限制不越出热区）
+        const halfW = jw / 2, halfH = jh / 2;
+        const lx = clamp(e.clientX - zr.left, halfW + 4, Math.max(halfW + 4, zr.width - halfW - 4));
+        const ly = clamp(e.clientY - zr.top, halfH + 4, Math.max(halfH + 4, zr.height - halfH - 4));
+        joyEl.style.left = (lx - halfW) + 'px';
+        joyEl.style.top = (ly - halfH) + 'px';
+        joyEl.style.bottom = 'auto';
+        joyCx = zr.left + lx; joyCy = zr.top + ly;
+      }
+      joyEl.classList.add('active');
+      try { joyZone.setPointerCapture(e.pointerId); } catch (_) {}
+      audio.ensure(); input.anyGestureAt = game.clock;
+      updateJoy(e.clientX, e.clientY);
+    };
+    const joyMove = e => {
+      if (joyPid !== e.pointerId) return;
+      e.preventDefault(); e.stopPropagation();
+      updateJoy(e.clientX, e.clientY);
+    };
+    const joyUpFn = e => {
+      if (joyPid !== e.pointerId) return;
+      resetTouchJoy();
+    };
+    joyZone.addEventListener('pointerdown', joyDown);
+    joyZone.addEventListener('pointermove', joyMove);
+    joyZone.addEventListener('pointerup', joyUpFn);
+    joyZone.addEventListener('pointercancel', joyUpFn);
+    joyZone.addEventListener('lostpointercapture', joyUpFn);
+    joyZone.addEventListener('contextmenu', e => e.preventDefault());
+  }
   padEl.querySelectorAll('.tb[data-act]').forEach(btn => {
     const act = btn.dataset.act;
     let pid = null; // 当前按住这颗键的手指（每颗键独立追踪，支持多指同时按）
@@ -3826,6 +3963,7 @@ const padItems = [];
       if (!mq.matches) return;
       for (const k in input.keys) input.keys[k] = false;
       input.guardPressAt = -99;
+      resetTouchJoy();
       if (TOUCH_UI && game.state === 'playing' && !game.paused && typeof player !== 'undefined' && player && !player.dead) game.paused = true;
     };
     if (mq.addEventListener) mq.addEventListener('change', onOri); else if (mq.addListener) mq.addListener(onOri);
@@ -3836,7 +3974,11 @@ function updatePadUI() {
   if (!TOUCH_UI) return;
   // 虚拟按键只在战斗画面显示：标题 / 暂停 / 阵亡 / 通关界面都是「点屏幕」操作，隐藏按键避免挡住文字
   const show = !game.paused && (game.state === 'playing' || game.state === 'clearing' || game.state === 'transition');
-  if (show !== _padShow) { _padShow = show; document.body.classList.toggle('pad-on', show); }
+  if (show !== _padShow) {
+    _padShow = show;
+    document.body.classList.toggle('pad-on', show);
+    if (!show) resetTouchJoy();
+  }
   if (!padItems.length) return;
   const inv = (typeof player !== 'undefined' && player && player.inv) ? player.inv : [];
   const sig = inv.join(',');
