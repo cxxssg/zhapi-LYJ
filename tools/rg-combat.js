@@ -9,7 +9,8 @@ const URL = 'file:///' + path.resolve(__dirname, '..', '下课别走.html').repl
   const errors = [];
   page.on('pageerror', e => errors.push(e.message + ' | ' + (e.stack || '').split('\n')[1]));
   await page.goto(URL, { waitUntil: 'load' });
-  await page.waitForTimeout(3800);
+  await page.waitForFunction(() => window.__xkbz && window.__xkbz.bootDone && window.__xkbz.bootDone(), null, { timeout: 120000 }).catch(() => {});
+  await page.waitForTimeout(600);
   const ev = (fn, a) => page.evaluate(fn, a);
   const dbg = () => ev(() => window.__rg.dbg());
   await ev(() => { window.__rg.start(2, 'fist'); });

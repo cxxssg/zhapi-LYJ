@@ -6,6 +6,10 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#1b1917">
+<link rel="preconnect" href="https://fastly.jsdelivr.net" crossorigin>
+<link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+<link rel="dns-prefetch" href="https://fastly.jsdelivr.net">
+<link rel="dns-prefetch" href="https://cdn.jsdelivr.net">
 <title>下课别走！— 李艺洁的课间生存战</title>
 <style>
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
@@ -233,8 +237,10 @@ const W = 1280, H = 720;
 const PX = 86;                     // 世界缩放：1.76m 模型 → 约 151px
 const ROT_3Q = 0.86;               // 朝向：facing 基础上向镜头略偏 3/4
 const MODEL_URLS = [
-  'https://fastly.jsdelivr.net/gh/madjin/vrm-samples@master/vroid/stable/AvatarSample_C.vrm',
   'https://cdn.jsdelivr.net/gh/madjin/vrm-samples@master/vroid/stable/AvatarSample_C.vrm',
+  'https://fastly.jsdelivr.net/gh/madjin/vrm-samples@master/vroid/stable/AvatarSample_C.vrm',
+  'https://gcore.jsdelivr.net/gh/madjin/vrm-samples@master/vroid/stable/AvatarSample_C.vrm',
+  'https://testingcf.jsdelivr.net/gh/madjin/vrm-samples@master/vroid/stable/AvatarSample_C.vrm',
   'https://raw.githubusercontent.com/madjin/vrm-samples/master/vroid/stable/AvatarSample_C.vrm'
 ];
 
@@ -285,7 +291,9 @@ for (const sd of ['left', 'right']) {
 const FACE = { eyeY: 1.603, eyeX: 0.043, eyeZ: 0.128, lensW: 0.054, lensH: 0.038, rim: 0.008, rimD: 0.012 };
 
 const KK = {
-  ready: false, chibiReady: false, vrmReady: false, error: null, version: 'kk3d-0.9.9',
+  ready: false, chibiReady: false, vrmReady: false, error: null, version: 'kk3d-1.0.0',
+  // v1.1 启动加载页进度（主脚本的加载界面读取此对象）：phase = init | vrm | download | parse | actors | done | error
+  boot: { phase: 'init', loaded: 0, total: 0, actorsDone: 0, actorsTotal: 0, attempt: 0, attempts: MODEL_URLS.length },
   renderAt: () => false, renderEnemy: () => false, renderPortrait: () => null, flush: () => 0, clearPool: () => {}, hasActor: () => false,
   _stat: { render: 0, pose: 0, animT: 0, state: '', error: null, blend: 0 }
 };
@@ -296,7 +304,7 @@ KK.diag = () => {
     calls: renderer ? renderer.info.render.calls : 0, tris: renderer ? renderer.info.render.triangles : 0,
     animT: pl ? +pl.anim.animT.toFixed(2) : 0, state: pl ? pl.anim.curKey : '',
     lastError: KK.lastError || KK.error || null, ready: KK.ready, chibiReady: KK.chibiReady, vrmReady: KK.vrmReady,
-    meshes: KK._meshInfo || null, actors: Object.keys(actors)
+    meshes: KK._meshInfo || null, actors: Object.keys(actors), boot: KK.boot
   };
 };
 
@@ -3206,13 +3214,62 @@ function prepareActor(A, x, y, opts, z) {
 }
 
 /* ---------------- 启动：加载底模 → 克隆敌人 → 逐角色 setup ---------------- */
+// v1.1 带下载进度的 VRM 拉取：用 fetch 流式读取，边下边更新 KK.boot
+// 注意：15 秒超时是「空闲超时」（连续 15 秒收不到新数据才放弃换线路），不是总时长超时 —— 慢网也能慢慢下完
+async function fetchVRMBuffer(url, onProgress) {
+  const ctrl = new AbortController();
+  let timer = null;
+  const arm = ms => { if (timer) clearTimeout(timer); timer = setTimeout(() => { try { ctrl.abort(); } catch (e) { /* 忽略 */ } }, ms); };
+  arm(15000);
+  try {
+    const res = await fetch(url, { mode: 'cors', signal: ctrl.signal });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    // CDN 返回 gzip/br 压缩时 content-length 是压缩后大小、流里读到的是解压后字节，两者不可比 → 当作未知总量
+    const enc = (res.headers.get('content-encoding') || '').toLowerCase();
+    const rawTotal = +(res.headers.get('content-length') || 0);
+    const total = (!enc || enc === 'identity') ? rawTotal : 0;
+    if (!res.body || !res.body.getReader) {
+      const ab = await res.arrayBuffer();
+      if (onProgress) onProgress(ab.byteLength, 0);
+      return ab;
+    }
+    const reader = res.body.getReader();
+    const chunks = [];
+    let got = 0, lastTick = 0;
+    while (true) {
+      arm(15000);
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (value && value.byteLength) { chunks.push(value); got += value.byteLength; }
+      const now = performance.now();
+      if (onProgress && (now - lastTick > 50 || (total && got >= total))) {
+        lastTick = now;
+        onProgress(got, (total > 0 && got > total) ? 0 : total);
+      }
+    }
+    const out = new Uint8Array(got);
+    let off = 0;
+    for (const c of chunks) { out.set(c, off); off += c.byteLength; }
+    if (onProgress) onProgress(got, 0);
+    return out.buffer;
+  } finally { if (timer) clearTimeout(timer); }
+}
+
 async function loadVRM() {
   let lastErr = null;
-  for (const u of MODEL_URLS) {
+  for (let i = 0; i < MODEL_URLS.length; i++) {
+    const u = MODEL_URLS[i];
     try {
+      KK.boot.phase = 'download'; KK.boot.loaded = 0; KK.boot.total = 0; KK.boot.attempt = i + 1; KK.boot.url = u;
+      const buf = await fetchVRMBuffer(u, (loaded, total) => {
+        KK.boot.loaded = loaded;
+        if (total > 0) KK.boot.total = total;
+      });
+      KK.boot.phase = 'parse';
       const loader = new GLTFLoader();
       loader.register(p => new VRMLoaderPlugin(p));
-      return await loader.loadAsync(u);
+      const base = u.slice(0, u.lastIndexOf('/') + 1);
+      return await loader.parseAsync(buf, base);
     } catch (e) { lastErr = e; }
   }
   throw lastErr || new Error('KK3D: all VRM urls failed');
@@ -3288,17 +3345,27 @@ function setupActor(key, spec, cloneScene, typeKey) {
   (actorPools[A.type] || (actorPools[A.type] = [])).push(A);
 }
 
+// 让出一帧给主线程重绘加载界面的进度条（后台标签页 rAF 会暂停，用 90ms 定时兜底）
+const kkNextFrame = () => new Promise(resolve => {
+  let done = false;
+  const fin = () => { if (!done) { done = true; resolve(); } };
+  requestAnimationFrame(fin);
+  setTimeout(fin, 90);
+});
+
 (async () => {
   try {
     initStage();
-    // 立即构建程序化 Q 版漫画李艺洁（零网络依赖，标题界面秒出 3D）
+    // 立即构建程序化 Q 版漫画李艺洁（零网络依赖）
     try {
       buildChibiPlayer('player_chibi');
       KK.chibiReady = true;
     } catch (ce) {
       console.error('KK3D chibi build failed:', ce);
     }
+    KK.boot.phase = 'vrm';
     const gltf = await loadVRM();
+    KK.boot.phase = 'parse';
     baseVrm = gltf.userData.vrm;
     baseScene = baseVrm.scene;
     baseHumanoid = baseVrm.humanoid;
@@ -3338,6 +3405,13 @@ function setupActor(key, spec, cloneScene, typeKey) {
       for (const k of ENEMY_KEYS) extraNeed[k] = Math.max(extraNeed[k] || 1, need[k] || 1);
       if (typeof window.RG_WAVE_MAX === 'function') { const rm = window.RG_WAVE_MAX(); for (const k in rm) extraNeed[k] = Math.max(extraNeed[k] || 1, rm[k] || 1); }
     } catch (e) { /* 拿不到 CFG 就按默认的卷王 2 个处理 */ }
+    // v1.1：逐个装配角色并让出帧，让加载页进度条能实时推进（装配 X / N）
+    let actorsTotal = 1;
+    for (const k of ENEMY_KEYS) actorsTotal += Math.max(1, extraNeed[k] || 1);
+    KK.boot.actorsTotal = actorsTotal;
+    KK.boot.actorsDone = 0;
+    KK.boot.phase = 'actors';
+    await kkNextFrame();
     const rawClones = {};
     for (const k of ENEMY_KEYS) {
       const n = Math.max(1, extraNeed[k] || 1);
@@ -3345,10 +3419,15 @@ function setupActor(key, spec, cloneScene, typeKey) {
     }
     setupActor('player', SPECS.player, null);
     if (actors.player) actors.player.isPlayer = true;
+    KK.boot.actorsDone = 1;
+    await kkNextFrame();
     for (const k of ENEMY_KEYS) {
       const n = Math.max(1, extraNeed[k] || 1);
-      setupActor(k, SPECS[k], rawClones[k], k);
-      for (let i = 1; i < n; i++) setupActor(k + '~' + i, SPECS[k], rawClones[k + '~' + i], k);
+      for (let i = 0; i < n; i++) {
+        setupActor(k + (i ? '~' + i : ''), SPECS[k], rawClones[k + (i ? '~' + i : '')], k);
+        KK.boot.actorsDone++;
+        await kkNextFrame();
+      }
     }
     // 复位
     wrap.position.set(0, 0, 0); wrap.scale.setScalar(1); wrap.rotation.set(0, 0, 0);
@@ -3357,10 +3436,12 @@ function setupActor(key, spec, cloneScene, typeKey) {
     KK.vrmReady = true;
     KK.ready = true;
     KK.actorsInfo = Object.keys(actors);
+    KK.boot.phase = 'done';
   } catch (e) {
     KK.error = String(e && e.stack || e);
     // 即使 VRM 离线加载失败，程序化 Q 版李艺洁依然可用
     if (KK.chibiReady) KK.ready = true;
+    KK.boot.phase = 'error';
     console.error('KK3D VRM init failed:', e);
   }
 })();
@@ -12606,7 +12687,7 @@ function drawTitleScene(t) {
   // 字阶：标题楷体（有笔锋、情绪） 正文/数字/按钮统一雅黑（干净、可读）；主色只留金+墨，红仅作悬浮/强调
   const sb = TITLE_UI.mainBtn;
   const hoverStart = !game.titleModal && pointInRect(input.mouse, sb);
-  const canStart = titleReady || (kkTitle && kkTitle.chibiReady && activeActorKey === 'player_chibi' && kkTitle.error);
+  const canStart = titleReady || BOOT.skipped || (kkTitle && kkTitle.chibiReady && activeActorKey === 'player_chibi' && kkTitle.error);
   const pu = 1 + (hoverStart ? 0.03 : 0.012 * Math.sin(t * 4.8));
   ctx.save();
   ctx.translate(sb.x + sb.w / 2, sb.y + sb.h / 2);
@@ -12656,6 +12737,233 @@ function drawTitleScene(t) {
   // 独立悬浮窗（选人 / 操作说明）
   if (game.titleModal === 'roster') drawRosterModal(t);
   else if (game.titleModal === 'controls') drawControlsModal(t);
+}
+/* =====================================================================
+   16.5 v1.1 启动加载页：新设备首次打开先显示进度条，3D 模型加载完成后
+        再跳转主菜单（加载期间不渲染标题、不响应标题点击；超时可跳过）
+   ===================================================================== */
+const BOOT = {
+  ready: false, t: 0, prog: 0, target: 0, phase: 'engine', skipped: false,
+  label: '正在加载 3D 引擎…', detail: '',
+  doneAt: -1, fadeIn: 0, allowSkip: false, tipIdx: 0, tipT: 0,
+  skipRect: { x: W / 2 - 160, y: 540, w: 320, h: 44 },
+  tips: [
+    '满血时喝扎啤会触发「科罗娜」Buff：移速与攻速 ×1.5，闪避更远更久',
+    '满蓝时喝白酒会触发「金门高粱」Buff：攻击与问号 ×1.5，耗能减半',
+    '精防「没办法」可以弹反远程道具，把伤害加倍奉还',
+    '每过一关都能进课间小卖部：挑装备、镶小抄、合成合订本'
+  ]
+};
+function bootComputeTarget() {
+  const k = window.KK3D;
+  if (!k) {
+    // 还在从 CDN 加载 three.js / three-vrm 引擎模块：缓动爬升到 22% 封顶，避免进度条干等不动
+    BOOT.phase = 'engine';
+    BOOT.label = BOOT.t > 9 ? '3D 引擎加载较慢，正在继续等待 CDN…' : '正在加载 3D 引擎…';
+    BOOT.detail = '首次打开需要下载渲染组件 three.js / three-vrm';
+    BOOT.target = Math.max(BOOT.target, Math.min(0.22, 0.04 + 0.18 * (1 - Math.exp(-BOOT.t / 3.2))));
+    if (BOOT.t > 20) BOOT.allowSkip = true;
+    return;
+  }
+  const b = k.boot || {};
+  if (k.error && !k.vrmReady) {
+    // 3D 模型三条线路都失败：不卡死，用 Q版备用画面进入主菜单
+    BOOT.phase = 'error';
+    BOOT.label = '3D 模型加载失败，正在切换备用画面…';
+    BOOT.detail = '将使用「Q版漫画」李艺洁进入游戏（不影响游玩）';
+    BOOT.target = 1;
+    return;
+  }
+  if (k.ready) {
+    BOOT.phase = 'done';
+    BOOT.label = '加载完成，马上进入校园！';
+    BOOT.detail = '';
+    BOOT.target = 1;
+    BOOT.allowSkip = false;
+    return;
+  }
+  BOOT.target = Math.max(BOOT.target, 0.22);
+  if (BOOT.t > 30) BOOT.allowSkip = true;
+  if (b.phase === 'download') {
+    BOOT.phase = 'vrm';
+    const loaded = b.loaded || 0, total = b.total || 0;
+    const via = (b.attempt > 1) ? ' · 备用线路 ' + b.attempt + '/' + (b.attempts || 3) : '';
+    if (total > 0) {
+      BOOT.target = Math.max(BOOT.target, 0.24 + 0.56 * clamp(loaded / total, 0, 1));
+      BOOT.label = '正在下载 3D 角色模型…';
+      BOOT.detail = '3D 角色模型  ' + (loaded / 1048576).toFixed(1) + ' / ' + (total / 1048576).toFixed(1) + ' MB' + via;
+    } else {
+      // 拿不到可信总大小（CDN 压缩传输）时按已下载 MB 缓动（3D 角色约 12.5 MB，封顶 80% 等解析阶段）
+      BOOT.target = Math.max(BOOT.target, 0.24 + 0.56 * (1 - Math.exp(-loaded / 8388608)));
+      BOOT.label = '正在下载 3D 角色模型…';
+      BOOT.detail = (loaded > 0 ? '已下载 ' + (loaded / 1048576).toFixed(1) + ' MB（约 12.5 MB）' : '正在连接 CDN 下载线路…') + via;
+    }
+  } else if (b.phase === 'parse') {
+    BOOT.phase = 'parse';
+    BOOT.label = '正在解析 3D 角色模型…';
+    BOOT.detail = b.total > 0 ? ('3D 角色模型  ' + (b.total / 1048576).toFixed(1) + ' MB · 解包骨骼与材质') : '';
+    BOOT.target = Math.max(BOOT.target, 0.84);
+  } else if (b.phase === 'actors') {
+    BOOT.phase = 'actors';
+    const tot = Math.max(1, b.actorsTotal || 1), done = Math.min(tot, b.actorsDone || 0);
+    BOOT.label = '正在装配角色与敌人…';
+    BOOT.detail = '角色装配  ' + done + ' / ' + tot;
+    BOOT.target = Math.max(BOOT.target, 0.86 + 0.12 * clamp(done / tot, 0, 1));
+  } else if (b.phase === 'vrm') {
+    BOOT.phase = 'vrm';
+    BOOT.label = '正在准备 3D 角色模型…';
+    BOOT.detail = '准备下载（约 12.5 MB）';
+    BOOT.target = Math.max(BOOT.target, 0.24);
+  } else {
+    BOOT.phase = 'init';
+    BOOT.label = '正在初始化 3D 舞台…';
+    BOOT.detail = '';
+    BOOT.target = Math.max(BOOT.target, 0.24);
+  }
+}
+function bootSkip() {
+  if (BOOT.ready || BOOT.skipped) return;
+  BOOT.skipped = true;
+  BOOT.allowSkip = false;
+  BOOT.label = '已跳过 3D 加载';
+  BOOT.detail = '3D 模型会在后台继续加载，完成后自动出现在主菜单';
+  BOOT.target = 1;
+}
+function updateBoot(dtReal) {
+  BOOT.t += dtReal;
+  bootComputeTarget();
+  // 平滑推进（只增不减）：普通阶段缓动靠近目标，完成阶段更快冲线
+  if (BOOT.prog < BOOT.target) {
+    const sp = (BOOT.phase === 'done' || BOOT.phase === 'error' || BOOT.skipped) ? 5.5 : 3.2;
+    BOOT.prog = Math.min(BOOT.target, BOOT.prog + (BOOT.target - BOOT.prog) * Math.min(1, dtReal * sp) + dtReal * 0.02);
+    if (BOOT.target - BOOT.prog < 0.004) BOOT.prog = BOOT.target;
+  }
+  // 小贴士轮播
+  BOOT.tipT += dtReal;
+  if (BOOT.tipT > 3.8) { BOOT.tipT = 0; BOOT.tipIdx = (BOOT.tipIdx + 1) % BOOT.tips.length; }
+  // 跳过按钮（仅长时间卡在 CDN 时出现）
+  const sr = BOOT.skipRect;
+  const showSkip = BOOT.allowSkip && BOOT.phase !== 'done' && !BOOT.skipped;
+  if (showSkip) {
+    const hov = !!(input.mouse && pointInRect(input.mouse, sr));
+    setCanvasCursor(hov ? 'pointer' : 'default');
+    if (input.just.click && input.clickAt && pointInRect(input.clickAt, sr)) { audio.ensure(); audio.select(); bootSkip(); }
+  } else {
+    setCanvasCursor('default');
+  }
+  // 到达 100% 后停留约 0.45 秒展示「加载完成」，再切换到主菜单
+  if (BOOT.prog >= 0.999 && BOOT.target >= 1) {
+    BOOT.prog = 1;
+    if (BOOT.doneAt < 0) BOOT.doneAt = BOOT.t;
+    if (BOOT.t - BOOT.doneAt >= 0.45) {
+      BOOT.ready = true;
+      BOOT.fadeIn = 0.45;
+      game.titleModal = null;
+    }
+  }
+}
+function drawBootScreen() {
+  const t = game.clock;
+  const prog = clamp(BOOT.prog, 0, 1);
+  const pct = Math.round(prog * 100);
+  const cx = W / 2;
+  ctx.save();
+  // 1) 暖纸底色 + 柔和光带
+  ctx.fillStyle = '#f3eee2'; ctx.fillRect(0, 0, W, H);
+  const lg = ctx.createLinearGradient(0, 0, W, H);
+  lg.addColorStop(0, 'rgba(255,255,255,.42)'); lg.addColorStop(0.55, 'rgba(255,255,255,0)'); lg.addColorStop(1, 'rgba(196,166,96,.12)');
+  ctx.fillStyle = lg; ctx.fillRect(0, 0, W, H);
+
+  // 2) 顶部 Logo（与主菜单同款：红偏移 + 墨描边 + 纸白字）
+  ctx.save();
+  ctx.translate(cx, 120);
+  ctx.rotate(-0.016 + Math.sin(t * 1.1) * 0.003);
+  ctx.font = '900 98px "KaiTi","STKaiti","Kaiti SC","Microsoft YaHei",serif';
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round';
+  ctx.fillStyle = 'rgba(202,52,42,.92)'; ctx.fillText('下课别走！', 6, 7);
+  ctx.strokeStyle = INK; ctx.lineWidth = 20; ctx.strokeText('下课别走！', 0, 0);
+  ctx.fillStyle = PAPER_LIGHT; ctx.fillText('下课别走！', 0, 0);
+  ctx.restore();
+
+  // 3) 黄色副标题绶带
+  ctx.save();
+  const rw = 316, rh = 42, rx = cx - rw / 2, ry = 186;
+  ctx.fillStyle = '#d4a328'; ctx.strokeStyle = INK; ctx.lineWidth = 2.6;
+  ctx.beginPath(); ctx.moveTo(rx - 26, ry + 9); ctx.lineTo(rx + 8, ry + 9); ctx.lineTo(rx + 8, ry + rh + 7); ctx.lineTo(rx - 26, ry + rh + 7); ctx.lineTo(rx - 13, ry + rh / 2 + 8); ctx.closePath(); ctx.fill(); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(rx + rw + 26, ry + 9); ctx.lineTo(rx + rw - 8, ry + 9); ctx.lineTo(rx + rw - 8, ry + rh + 7); ctx.lineTo(rx + rw + 26, ry + rh + 7); ctx.lineTo(rx + rw + 13, ry + rh / 2 + 8); ctx.closePath(); ctx.fill(); ctx.stroke();
+  inkRoundRect(rx, ry, rw, rh, 6, YELLOW, INK, 3);
+  text('李艺洁的课间生存战', cx, ry + rh / 2 + 1, 25, INK, 'center', '"KaiTi","STKaiti","Kaiti SC","Microsoft YaHei",serif', '900', 'middle');
+  ctx.restore();
+
+  // 4) 中央加载卡片
+  const cw = 760, chh = 250, cX = cx - cw / 2, cY = 256;
+  inkRoundRect(cX + 6, cY + 9, cw, chh, 24, 'rgba(38,34,31,.18)', null);
+  inkRoundRect(cX, cY, cw, chh, 24, 'rgba(252,248,239,.97)', INK, 3.4);
+  inkRoundRect(cX + 12, cY + 9, cw - 24, 14, 7, 'rgba(255,255,255,.6)', null);
+  // 头像（Q版李艺洁，带轻微呼吸浮动）
+  const bob = Math.sin(t * 2.6) * 3.5;
+  try {
+    drawCharAvatarLogo(cX + 86, cY + 124 + bob, 48, { charId: 'liyijie', skinId: 'chibi_comic', expr: 'neutral', ringColor: INK, ringWidth: 3.2 });
+  } catch (e) { /* 头像装饰失败不影响加载 */ }
+  const tx = cX + 164;
+  const dots = (BOOT.phase === 'done' || BOOT.skipped || BOOT.phase === 'error') ? '' : '·'.repeat(1 + (Math.floor(t * 2.2) % 3));
+  const titleTxt = BOOT.skipped ? '已跳过 3D 加载' : (BOOT.phase === 'done' ? '加载完成！' : '正在进入校园' + dots);
+  text(titleTxt, tx, cY + 52, 30, INK, 'left', '"KaiTi","STKaiti","Kaiti SC","Microsoft YaHei",serif', '900', 'middle');
+
+  // 圆角进度条（金填 + 斜纹流动 + 右端百分比）
+  const bx = tx, by = cY + 92, bw = 414, bh = 26;
+  inkRoundRect(bx, by, bw, bh, 13, '#e9e0cf', INK, 3);
+  if (prog > 0.001) {
+    ctx.save();
+    roundRectPath(ctx, bx + 3, by + 3, Math.max(0, (bw - 6) * prog), bh - 6, 10);
+    ctx.clip();
+    ctx.fillStyle = prog >= 1 ? '#f2c43a' : '#f4c63e'; ctx.fillRect(bx + 3, by + 3, bw - 6, bh - 6);
+    ctx.fillStyle = 'rgba(255,255,255,.40)'; ctx.fillRect(bx + 3, by + 3, bw - 6, (bh - 6) * 0.42);
+    ctx.strokeStyle = 'rgba(38,34,31,.10)'; ctx.lineWidth = 9;
+    const off = (t * 44) % 26;
+    for (let sx0 = bx - 40 + off; sx0 < bx + bw + 40; sx0 += 26) { ctx.beginPath(); ctx.moveTo(sx0, by + bh); ctx.lineTo(sx0 + 26, by); ctx.stroke(); }
+    ctx.restore();
+  }
+  text(pct + '%', bx + bw + 22, by + bh / 2 + 1, 27, pct >= 100 ? '#2e8c57' : INK, 'left', '"Microsoft YaHei","PingFang SC",sans-serif', '900', 'middle');
+
+  // 阶段文案 / 细节 / 说明
+  text(BOOT.label, tx, cY + 150, 17.5, INK, 'left', '"Microsoft YaHei","PingFang SC",sans-serif', '800', 'middle');
+  if (BOOT.detail) text(BOOT.detail, tx, cY + 180, 13.5, INK_SOFT, 'left', '"Microsoft YaHei","PingFang SC",sans-serif', '600', 'middle');
+  text('加载完成后自动进入主菜单；同一设备再次打开会快很多', tx, cY + 214, 12.5, 'rgba(38,34,31,.5)', 'left', '"Microsoft YaHei","PingFang SC",sans-serif', '600', 'middle');
+
+  // 5) 超时跳过按钮（仅在 CDN 长时间卡住时出现）
+  if (BOOT.allowSkip && BOOT.phase !== 'done' && !BOOT.skipped) {
+    const sr = BOOT.skipRect, hov = !!(input.mouse && pointInRect(input.mouse, sr));
+    inkRoundRect(sr.x + 3, sr.y + 5, sr.w, sr.h, 12, 'rgba(38,34,31,.16)', null);
+    inkRoundRect(sr.x, sr.y, sr.w, sr.h, 12, hov ? '#fffdf5' : 'rgba(252,248,239,.95)', hov ? RED : INK, 2.6);
+    text('3D 加载太慢？直接进入 ▶', sr.x + sr.w / 2, sr.y + sr.h / 2 + 1, 16.5, INK, 'center', '"Microsoft YaHei","PingFang SC",sans-serif', '800', 'middle');
+  }
+
+  // 6) 底部小贴士
+  const tipTxt = BOOT.skipped ? '3D 模型会在后台继续加载，完成后会自动出现在主菜单里' : BOOT.tips[BOOT.tipIdx % BOOT.tips.length];
+  ctx.save();
+  ctx.font = '600 15px "Microsoft YaHei","PingFang SC",sans-serif';
+  const tw = ctx.measureText(tipTxt).width, pillW = 74, gap = 12, totalW = pillW + gap + tw;
+  const sx0 = clamp(cx - totalW / 2, 24, W - totalW - 24), sy0 = 648;
+  inkRoundRect(sx0 + 2, sy0 - 11, pillW, 26, 8, 'rgba(38,34,31,.16)', null);
+  inkRoundRect(sx0, sy0 - 13, pillW, 26, 8, YELLOW, INK, 2);
+  text('小贴士', sx0 + pillW / 2, sy0 + 1, 13.5, INK, 'center', '"Microsoft YaHei","PingFang SC",sans-serif', '800', 'middle');
+  text(tipTxt, sx0 + pillW + gap, sy0 + 1, 15, 'rgba(38,34,31,.72)', 'left', '"Microsoft YaHei","PingFang SC",sans-serif', '600', 'middle');
+  ctx.restore();
+
+  // 7) 角落小星芒点缀
+  const sp = (x, y, r, col) => {
+    ctx.save(); ctx.translate(x, y); ctx.rotate(t * 0.5); ctx.fillStyle = col;
+    ctx.beginPath();
+    for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4, rr = i % 2 ? r * 0.36 : r; ctx.lineTo(Math.cos(a) * rr, Math.sin(a) * rr); }
+    ctx.closePath(); ctx.fill(); ctx.restore();
+  };
+  sp(168, 252, 15 + Math.sin(t * 2.4) * 3, 'rgba(244,198,62,.9)');
+  sp(1126, 206, 11 + Math.sin(t * 2.0 + 1) * 2, 'rgba(202,52,42,.6)');
+  sp(1090, 560, 9 + Math.sin(t * 2.7 + 2) * 2, 'rgba(95,139,120,.7)');
+
+  drawPaperOverlay();
+  ctx.restore();
 }
 /* =====================================================================
    17. 关卡流程：开局、波次、顿悟、胜负
@@ -13019,6 +13327,10 @@ function updateGame(dtReal) {
   if (input.just.perf) togglePerfMonitor();
   audio.updateBgm(dtReal);
 
+  // v1.1 启动加载页：3D 模型加载完成前只更新进度条，不进入标题页交互
+  if (!BOOT.ready) { updateBoot(dtReal); return; }
+  if (BOOT.fadeIn > 0) BOOT.fadeIn = Math.max(0, BOOT.fadeIn - dtReal);
+
   // 标题画面（支持独立选人/换装悬浮窗 & 操作说明悬浮窗）
   if (game.state === 'title') {
     updateFx(dtReal);
@@ -13332,6 +13644,8 @@ function render() {
   ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
   ctx.clearRect(0, 0, W, H);
   const t = game.clock;
+  // v1.1 启动加载页：加载完成前只画加载界面，加载完后才画主菜单
+  if (!BOOT.ready) { drawBootScreen(); return; }
   ctx.save();
   let sx = 0, sy = 0;
   if (game.shake > 0.2 && (game.state === 'playing' || game.state === 'clearing') && !game.paused) {
@@ -13406,6 +13720,10 @@ function render() {
   drawPaperOverlay();
   drawPerfPanel();
   drawDebugPanel();
+  // v1.1 从加载页切到主菜单时的淡出遮罩
+  if (BOOT.fadeIn > 0.001) {
+    ctx.save(); ctx.globalAlpha = clamp(BOOT.fadeIn / 0.45, 0, 1); ctx.fillStyle = '#f3eee2'; ctx.fillRect(0, 0, W, H); ctx.restore();
+  }
 }
 
 // v0.9.5：自适应分辨率 —— 连续 45 帧平均耗时超过 19.5ms（开始掉帧，60Hz 下低于约 51fps）时把 2D 画布像素比降一档（最低 1.0）。
@@ -13620,7 +13938,11 @@ window.__xkbz = {
   get input() { return input; },
   snapshot: gameSnapshot,
   startRun, enterRoom, retryRoom, resetTitle, chooseUpgrade, clearRoom, beginRoomClear, finishRoomClear, winGame, spawnEnemy, togglePerfMonitor,
-  test: __test
+  test: __test,
+  // v1.1 启动加载页
+  BOOT,
+  bootDone: () => BOOT.ready,
+  bootInfo: () => ({ ready: BOOT.ready, prog: +BOOT.prog.toFixed(3), target: +BOOT.target.toFixed(3), phase: BOOT.phase, label: BOOT.label, detail: BOOT.detail, skipped: BOOT.skipped, allowSkip: BOOT.allowSkip })
 };
 
 /* =====================================================================
@@ -15473,6 +15795,7 @@ function rgUpdateStates(dt) {
 }
 window.__rg = {
   state: () => ({ mode: game.mode, state: game.state, round: ROG.run ? ROG.run.round : -1, gold: ROG.run ? ROG.run.gold : 0, stars: ROG.run ? ROG.run.stars : 0, hp: player ? player.hp : 0, maxHp: player ? player.maxHp : 0, enemies: enemies.length, timer: ROG.arena ? ROG.arena.timer : -1, pts: ROG.prof ? ROG.prof.points : 0 }),
+  boot: () => (typeof BOOT !== 'undefined' ? { ready: BOOT.ready, prog: +BOOT.prog.toFixed(3), phase: BOOT.phase } : null),
   start: (diff, w) => rgStartRun(diff || 1, w || 'fist', false),
   pick: (i) => rgAct('pick', i),
   act: (fn, a) => rgAct(fn, a),

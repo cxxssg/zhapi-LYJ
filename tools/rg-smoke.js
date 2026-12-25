@@ -16,7 +16,8 @@ function check(name, ok, extra) { results.push({ name, ok: !!ok }); console.log(
   page.on('console', m => { if (m.type() === 'error') errors.push('console: ' + m.text()); });
   page.on('pageerror', e => errors.push('pageerror: ' + e.message + ' | ' + (e.stack || '').split('\n')[1]));
   await page.goto(URL, { waitUntil: 'load' });
-  await page.waitForTimeout(4000);
+  await page.waitForFunction(() => window.__xkbz && window.__xkbz.bootDone && window.__xkbz.bootDone(), null, { timeout: 120000 }).catch(() => {});
+  await page.waitForTimeout(600);
   const shot = async (n) => { await page.screenshot({ path: path.join(OUT, n + '.png') }); };
   const info = () => page.evaluate(() => window.__rg.info());
   const dbg = () => page.evaluate(() => window.__rg.dbg());

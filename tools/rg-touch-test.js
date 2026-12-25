@@ -11,7 +11,8 @@ const URL = 'file:///' + path.resolve(__dirname, '..', '下课别走.html').repl
   page.on('console', m => { if (m.type() === 'error') errors.push('console: ' + m.text()); });
   page.on('pageerror', e => errors.push('pageerror: ' + e.message + ' | ' + (e.stack || '').split('\n')[1]));
   await page.goto(URL, { waitUntil: 'load' });
-  await page.waitForTimeout(4200);
+  await page.waitForFunction(() => window.__xkbz && window.__xkbz.bootDone && window.__xkbz.bootDone(), null, { timeout: 120000 }).catch(() => {});
+  await page.waitForTimeout(600);
   let pass = 0, fail = 0;
   const chk = (name, ok, extra) => { if (ok) { pass++; console.log('PASS ' + name + (extra !== undefined ? '  ' + JSON.stringify(extra) : '')); } else { fail++; console.log('FAIL ' + name + (extra !== undefined ? '  ' + JSON.stringify(extra) : '')); } };
   const ev = (fn, arg) => page.evaluate(fn, arg);

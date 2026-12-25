@@ -11,7 +11,8 @@ const URL = 'file:///' + path.resolve(__dirname, '..', '下课别走.html').repl
   page.on('console', m => { if (m.type() === 'error') errors.push('console: ' + m.text()); });
   page.on('pageerror', e => errors.push('pageerror: ' + e.message));
   await page.goto(URL, { waitUntil: 'load' });
-  await page.waitForTimeout(4500);
+  await page.waitForFunction(() => window.__xkbz && window.__xkbz.bootDone && window.__xkbz.bootDone(), null, { timeout: 120000 }).catch(() => {});
+  await page.waitForTimeout(600);
   const wait = ms => page.waitForTimeout(ms);
   const waitFor = async (fn, ms = 15000) => { const t0 = Date.now(); while (Date.now() - t0 < ms) { if (await page.evaluate(fn)) return true; await wait(150); } return false; };
 
