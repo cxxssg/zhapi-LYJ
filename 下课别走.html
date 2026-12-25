@@ -41,94 +41,103 @@
   @media (max-aspect-ratio: 1/1) {
     #game { box-shadow: none; }
   }
-  /* ---------- v0.9.4 手机触屏虚拟按键（仅触屏设备显示；网址后加 ?touch=1 可在电脑上预览） ---------- */
+  /* ---------- v0.9.4+ 手机触屏虚拟按键（仅触屏设备显示；网址后加 ?touch=1 可在电脑上预览） ----------
+     全视口铺开 + safe-area 适配：全面屏横屏时把摇杆/动作键/暂停放进左右黑边区域，
+     道具 1/2 与主动装备 Z/X/C 合并成底部贴边单排，拾取键仅靠近道具时浮现，降低常态透明度释放主画面。 */
   #pad, #rotateTip { display: none; }
   body.touch-ui.pad-on #pad {
-    display: block; position: absolute; left: 50%; top: 50%;
-    width: min(100vw, calc(100vh * 16 / 9)); height: min(100vh, calc(100vw * 9 / 16));
-    width: min(100vw, calc(100dvh * 16 / 9)); height: min(100dvh, calc(100vw * 9 / 16));
-    transform: translate(-50%, -50%);
-    pointer-events: none; z-index: 20; --u: clamp(40px, 11.2vh, 76px);
+    display: block; position: fixed; inset: 0;
+    width: 100vw; height: 100vh; height: 100dvh;
+    pointer-events: none; z-index: 20;
+    --u: clamp(34px, 9.8vh, 66px);
+    --lx: max(12px, env(safe-area-inset-left, 0px));
+    --rx: max(12px, env(safe-area-inset-right, 0px));
+    --by: max(10px, env(safe-area-inset-bottom, 0px));
+    --ty: max(10px, env(safe-area-inset-top, 0px));
   }
   body.touch-ui .tb {
     pointer-events: auto; position: absolute; z-index: 2; display: flex; align-items: center; justify-content: center;
-    padding: 0; margin: 0; border-radius: 50%; border: 2px solid rgba(38,34,31,.78); outline: none;
-    background: rgba(250,246,237,.74); color: #26221f; font-weight: 900;
+    padding: 0; margin: 0; border-radius: 50%; border: 2px solid rgba(38,34,31,.68); outline: none;
+    background: rgba(250,246,237,.58); color: rgba(38,34,31,.92); font-weight: 900;
     font-family: "KaiTi","STKaiti","Microsoft YaHei",serif; line-height: 1;
     touch-action: none; user-select: none; -webkit-user-select: none; cursor: pointer;
-    box-shadow: 0 2px 0 rgba(38,34,31,.35), 0 4px 12px rgba(0,0,0,.22);
-    transition: transform .06s ease-out, background .06s;
+    box-shadow: 0 2px 0 rgba(38,34,31,.28), 0 4px 10px rgba(0,0,0,.18);
+    -webkit-backdrop-filter: blur(2px); backdrop-filter: blur(2px);
+    transition: transform .06s ease-out, background .06s, opacity .14s;
   }
-  body.touch-ui .tb.down { background: rgba(255,214,90,.95); transform: scale(.92); }
+  body.touch-ui .tb.down { background: rgba(255,214,90,.96); border-color: rgba(38,34,31,.92); transform: scale(.92); }
   body.touch-ui #joyZone {
-    position: absolute; left: 0; bottom: 0; width: 34%; height: 56%; z-index: 1;
+    position: absolute; left: 0; bottom: 0; width: 32%; height: 46%; z-index: 1;
     pointer-events: auto; touch-action: none; user-select: none; -webkit-user-select: none;
   }
   body.touch-ui #joy {
-    position: absolute; left: calc(var(--u) * 0.34); bottom: calc(var(--u) * 0.32);
-    width: calc(var(--u) * 2.28); height: calc(var(--u) * 2.28); border-radius: 50%;
-    border: 2px solid rgba(38,34,31,.68);
-    background: radial-gradient(circle, rgba(250,246,237,.58) 0%, rgba(250,246,237,.32) 66%, rgba(38,34,31,.08) 100%);
-    box-shadow: inset 0 0 0 1px rgba(255,255,255,.45), 0 2px 0 rgba(38,34,31,.24), 0 4px 12px rgba(0,0,0,.16);
+    position: absolute; left: var(--lx); bottom: calc(var(--by) + 8px);
+    width: calc(var(--u) * 2.16); height: calc(var(--u) * 2.16); border-radius: 50%;
+    border: 2px solid rgba(250,246,237,.46);
+    background: radial-gradient(circle, rgba(250,246,237,.28) 0%, rgba(250,246,237,.14) 66%, rgba(38,34,31,.12) 100%);
+    box-shadow: inset 0 0 0 1px rgba(38,34,31,.35), 0 2px 8px rgba(0,0,0,.22);
     pointer-events: none; transition: border-color .08s, background .08s;
   }
   body.touch-ui #joy.active {
-    border-color: rgba(38,34,31,.88);
-    background: radial-gradient(circle, rgba(255,232,160,.44) 0%, rgba(250,246,237,.55) 68%, rgba(38,34,31,.12) 100%);
+    border-color: rgba(255,222,120,.85);
+    background: radial-gradient(circle, rgba(255,232,160,.34) 0%, rgba(250,246,237,.32) 68%, rgba(38,34,31,.14) 100%);
   }
   body.touch-ui #joy .ja {
-    position: absolute; font-style: normal; font-size: calc(var(--u) * 0.24); line-height: 1;
-    color: rgba(38,34,31,.38); pointer-events: none; transition: color .08s, transform .08s;
+    position: absolute; font-style: normal; font-size: calc(var(--u) * 0.22); line-height: 1;
+    color: rgba(250,246,237,.48); text-shadow: 0 1px 2px rgba(0,0,0,.55);
+    pointer-events: none; transition: color .08s, transform .08s;
   }
-  body.touch-ui #joy .ja-u { left: 50%; top: calc(var(--u) * 0.12); transform: translateX(-50%); }
-  body.touch-ui #joy .ja-l { left: calc(var(--u) * 0.12); top: 50%; transform: translateY(-50%); }
-  body.touch-ui #joy .ja-r { right: calc(var(--u) * 0.12); top: 50%; transform: translateY(-50%); }
-  body.touch-ui #joy.dir-u .ja-u { color: #8a6508; transform: translateX(-50%) scale(1.22); }
-  body.touch-ui #joy.dir-l .ja-l { color: #8a6508; transform: translateY(-50%) scale(1.22); }
-  body.touch-ui #joy.dir-r .ja-r { color: #8a6508; transform: translateY(-50%) scale(1.22); }
+  body.touch-ui #joy .ja-u { left: 50%; top: calc(var(--u) * 0.1); transform: translateX(-50%); }
+  body.touch-ui #joy .ja-d { left: 50%; bottom: calc(var(--u) * 0.1); transform: translateX(-50%); }
+  body.touch-ui #joy .ja-l { left: calc(var(--u) * 0.1); top: 50%; transform: translateY(-50%); }
+  body.touch-ui #joy .ja-r { right: calc(var(--u) * 0.1); top: 50%; transform: translateY(-50%); }
+  body.touch-ui #joy.dir-u .ja-u { color: #ffd65a; transform: translateX(-50%) scale(1.24); }
+  body.touch-ui #joy.dir-d .ja-d { color: #ffd65a; transform: translateX(-50%) scale(1.24); }
+  body.touch-ui #joy.dir-l .ja-l { color: #ffd65a; transform: translateY(-50%) scale(1.24); }
+  body.touch-ui #joy.dir-r .ja-r { color: #ffd65a; transform: translateY(-50%) scale(1.24); }
   body.touch-ui #joyKnob {
     position: absolute; left: 50%; top: 50%;
-    width: calc(var(--u) * 0.96); height: calc(var(--u) * 0.96);
-    margin: calc(var(--u) * -0.48) 0 0 calc(var(--u) * -0.48);
-    border-radius: 50%; border: 2px solid rgba(38,34,31,.85);
-    background: radial-gradient(circle at 35% 30%, #fffdf8 0%, rgba(250,246,237,.94) 62%, rgba(214,205,186,.94) 100%);
-    box-shadow: 0 2px 0 rgba(38,34,31,.38), 0 4px 10px rgba(0,0,0,.22);
+    width: calc(var(--u) * 0.9); height: calc(var(--u) * 0.9);
+    margin: calc(var(--u) * -0.45) 0 0 calc(var(--u) * -0.45);
+    border-radius: 50%; border: 2px solid rgba(38,34,31,.72);
+    background: radial-gradient(circle at 35% 30%, rgba(255,253,248,.86) 0%, rgba(250,246,237,.72) 64%, rgba(214,205,186,.72) 100%);
+    box-shadow: 0 2px 0 rgba(38,34,31,.32), 0 4px 10px rgba(0,0,0,.24);
     pointer-events: none; will-change: transform;
     transition: transform .1s ease-out, background .08s;
   }
   body.touch-ui #joy.active #joyKnob {
     transition: background .08s;
+    border-color: rgba(38,34,31,.9);
     background: radial-gradient(circle at 35% 30%, #fff3b8 0%, rgba(255,214,90,.96) 65%, rgba(226,174,36,.96) 100%);
   }
   body.touch-ui .tb[data-act="punch"] {
-    right: calc(var(--u) * 0.34); bottom: calc(var(--u) * 0.3);
-    width: calc(var(--u) * 1.34); height: calc(var(--u) * 1.34); font-size: calc(var(--u) * 0.6);
-    background: rgba(255,226,140,.86);
+    right: var(--rx); bottom: calc(var(--by) + 4px);
+    width: calc(var(--u) * 1.38); height: calc(var(--u) * 1.38); font-size: calc(var(--u) * 0.62);
+    background: rgba(255,226,140,.72);
   }
   body.touch-ui .tb[data-act="guard"] {
-    right: calc(var(--u) * 0.4); bottom: calc(var(--u) * 1.8);
+    right: calc(var(--rx) + var(--u) * 0.08); bottom: calc(var(--by) + 4px + var(--u) * 1.56);
     width: calc(var(--u) * 1.06); height: calc(var(--u) * 1.06); font-size: calc(var(--u) * 0.48);
-    background: rgba(196,224,247,.86);
+    background: rgba(196,224,247,.7);
   }
   body.touch-ui .tb[data-act="backstep"] {
-    right: calc(var(--u) * 1.86); bottom: calc(var(--u) * 0.58);
-    width: calc(var(--u) * 1.0); height: calc(var(--u) * 1.0); font-size: calc(var(--u) * 0.46);
+    right: calc(var(--rx) + var(--u) * 1.56); bottom: calc(var(--by) + 4px + var(--u) * 0.14);
+    width: calc(var(--u) * 0.98); height: calc(var(--u) * 0.98); font-size: calc(var(--u) * 0.45);
   }
-  /* 问号大招键：常态是灰色按钮 + 内圈金色能量环（随能量百分比增长）；能量满后整个按钮变金色、
-     呼吸放大 + 流动光泽 + 金色光晕 + 「就绪!」标签，显著提示可以放大招 */
+  /* 问号大招键：常态低干扰半透明灰 + 内圈金色能量环；能量满后金色呼吸 + 光晕 + 「就绪!」 */
   body.touch-ui .tb[data-act="ult"] {
-    right: calc(var(--u) * 0.46); bottom: calc(var(--u) * 3.0);
-    width: calc(var(--u) * 0.98); height: calc(var(--u) * 0.98); font-size: calc(var(--u) * 0.44);
+    right: calc(var(--rx) + var(--u) * 0.12); bottom: calc(var(--by) + 4px + var(--u) * 2.78);
+    width: calc(var(--u) * 0.96); height: calc(var(--u) * 0.96); font-size: calc(var(--u) * 0.42);
     --ult-p: 0%;
-    overflow: hidden; padding-bottom: calc(var(--u) * 0.2);
-    background: radial-gradient(circle at 34% 28%, #fdfbf4 0%, #eee7d6 68%, #d8cfbb 100%);
-    color: #7d7668; border-color: rgba(38,34,31,.6);
+    overflow: hidden; padding-bottom: calc(var(--u) * 0.19);
+    background: radial-gradient(circle at 34% 28%, rgba(253,251,244,.78) 0%, rgba(238,231,214,.72) 68%, rgba(216,207,187,.68) 100%);
+    color: #5f584c; border-color: rgba(38,34,31,.52);
   }
   body.touch-ui .tb[data-act="ult"]::before {
     content: ''; position: absolute; inset: 0; border-radius: 50%; pointer-events: none;
-    background: conic-gradient(from -90deg, #f2b21c var(--ult-p, 0%), rgba(38,34,31,.14) 0);
-    -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 6px), #000 calc(100% - 5px));
-    mask: radial-gradient(farthest-side, transparent calc(100% - 6px), #000 calc(100% - 5px));
+    background: conic-gradient(from -90deg, #f2b21c var(--ult-p, 0%), rgba(38,34,31,.16) 0);
+    -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 5px), #000 calc(100% - 4px));
+    mask: radial-gradient(farthest-side, transparent calc(100% - 5px), #000 calc(100% - 4px));
   }
   body.touch-ui .tb[data-act="ult"]::after {
     content: ''; position: absolute; top: -45%; bottom: -45%; left: -80%; width: 42%;
@@ -138,7 +147,7 @@
   body.touch-ui .tb[data-act="ult"] .ult-lab {
     position: absolute; left: 0; right: 0; bottom: calc(var(--u) * 0.1);
     font: 900 calc(var(--u) * 0.19)/1 "Microsoft YaHei", sans-serif; font-style: normal;
-    letter-spacing: .2px; pointer-events: none; text-align: center; color: #6f685b;
+    letter-spacing: .2px; pointer-events: none; text-align: center; color: #5c5548;
   }
   body.touch-ui .tb[data-act="ult"].ult-ready {
     color: #46260a; border-color: #7a4a00;
@@ -153,51 +162,75 @@
   }
   body.touch-ui .tb[data-act="ult"].ult-ready::after { opacity: 1; animation: ultSheen 1.25s linear infinite; }
   body.touch-ui .tb[data-act="ult"].ult-ready .ult-lab { color: #8a1f12; font-size: calc(var(--u) * 0.21); text-shadow: 0 1px 0 rgba(255,255,255,.85); }
-  @keyframes ultBreathe { from { transform: scale(1); filter: brightness(1); } to { transform: scale(1.11); filter: brightness(1.12); } }
+  @keyframes ultBreathe { from { transform: scale(1); filter: brightness(1); } to { transform: scale(1.1); filter: brightness(1.12); } }
   @keyframes ultSheen { 0% { left: -80%; } 60%, 100% { left: 130%; } }
+  /* 拾取键：平时隐藏不挡画面，靠近地面道具时才弹出高亮 */
   body.touch-ui .tb[data-act="pickup"] {
-    right: calc(var(--u) * 3.02); bottom: calc(var(--u) * 0.42);
-    width: calc(var(--u) * 0.88); height: calc(var(--u) * 0.88); font-size: calc(var(--u) * 0.42);
-    background: rgba(255,240,200,.82);
+    right: calc(var(--rx) + var(--u) * 1.44); bottom: calc(var(--by) + 4px + var(--u) * 1.3);
+    width: calc(var(--u) * 0.9); height: calc(var(--u) * 0.9); font-size: calc(var(--u) * 0.4);
+    background: rgba(255,232,148,.92); border-color: #8a6508;
+    opacity: 0; pointer-events: none; transform: scale(.78);
+    transition: opacity .15s ease-out, transform .15s ease-out, background .06s;
   }
-  body.touch-ui #padC {
-    position: absolute; left: 50%; bottom: calc(var(--u) * 0.3); transform: translateX(-50%);
-    z-index: 2; display: flex; align-items: center; gap: calc(var(--u) * 0.18); pointer-events: none;
+  body.touch-ui .tb[data-act="pickup"].pu-near {
+    opacity: 1; pointer-events: auto; transform: scale(1);
+    animation: puPop .9s ease-in-out infinite alternate;
   }
-  body.touch-ui #padC .tb {
-    position: static; border-radius: calc(var(--u) * 0.2); height: calc(var(--u) * 0.72);
-    padding: 0 calc(var(--u) * 0.22); font-size: calc(var(--u) * 0.3); gap: calc(var(--u) * 0.12);
-    background: rgba(250,246,237,.82);
+  body.touch-ui .tb[data-act="pickup"].pu-near.down { animation: none; transform: scale(.92); }
+  @keyframes puPop { from { box-shadow: 0 2px 0 rgba(138,101,8,.4), 0 0 0 0 rgba(255,208,80,.45); } to { box-shadow: 0 2px 0 rgba(138,101,8,.4), 0 0 0 6px rgba(255,208,80,0); } }
+  /* 暂停键：移到右上角（全面屏直接落在右黑边里，不占底部战斗区） */
+  body.touch-ui .tb[data-act="pause"] {
+    top: var(--ty); right: var(--rx);
+    border-radius: calc(var(--u) * 0.22); height: calc(var(--u) * 0.76); min-width: calc(var(--u) * 1.02);
+    padding: 0 calc(var(--u) * 0.2); font-size: calc(var(--u) * 0.34);
+    font-family: "Microsoft YaHei", sans-serif;
+    background: rgba(250,246,237,.66);
   }
-  body.touch-ui #padC .tb.down { transform: scale(.95); }
-  body.touch-ui #padC .tb-pause { font-family: "Microsoft YaHei",sans-serif; min-width: calc(var(--u) * 1.4); }
-  body.touch-ui .tb-item b {
-    display: inline-flex; align-items: center; justify-content: center;
-    width: calc(var(--u) * 0.44); height: calc(var(--u) * 0.44); border-radius: calc(var(--u) * 0.1);
-    background: #26221f; color: #faf6ed; font: 900 calc(var(--u) * 0.28)/1 "Microsoft YaHei",sans-serif;
+  /* 窄比例（如 16:9）无左右黑边时，避开右上角关卡卡片与顶部中央轮次卡 */
+  @media (max-aspect-ratio: 17/9) {
+    body.touch-ui .tb[data-act="pause"] { right: auto; left: calc(50% + var(--u) * 3.1); }
   }
-  body.touch-ui .tb-item.has { background: rgba(255,224,130,.92); border-color: #8a6508; }
-  /* 主动装备键（Z/X/C，轮回校园专属）：独立成一排悬浮在底部道具键上方，不再挤占中部一行 */
+  /* 左侧竖列（道具 1/2 + 主动装备）：贴在左摇杆正上方，全面屏直接落在左黑边内，底部正中完全清空 */
+  body.touch-ui #padBar {
+    position: absolute; left: var(--lx); bottom: calc(var(--by) + 8px + var(--u) * 2.34);
+    z-index: 3; display: flex; flex-direction: column-reverse; align-items: flex-start;
+    gap: calc(var(--u) * 0.16); pointer-events: none;
+  }
+  body.touch-ui #padC,
   body.touch-ui #padGear {
-    position: absolute; left: 50%; bottom: calc(var(--u) * 1.22); transform: translateX(-50%);
-    z-index: 2; display: flex; align-items: center; gap: calc(var(--u) * 0.16); pointer-events: none;
+    display: flex; flex-direction: column; align-items: flex-start;
+    gap: calc(var(--u) * 0.1); pointer-events: none;
+  }
+  body.touch-ui #padBar .tb {
+    position: static; border-radius: calc(var(--u) * 0.2); height: calc(var(--u) * 0.72);
+    padding: 0 calc(var(--u) * 0.14); font-size: calc(var(--u) * 0.25); gap: calc(var(--u) * 0.06);
+    background: rgba(250,246,237,.68);
+    font-family: "Microsoft YaHei", sans-serif; white-space: nowrap;
+  }
+  body.touch-ui #padBar .tb.down { transform: scale(.94); }
+  body.touch-ui #padC .tb-item {
+    min-width: calc(var(--u) * 1.44);
+    opacity: .36; pointer-events: none;
+  }
+  body.touch-ui #padC .tb-item.has {
+    opacity: 1; pointer-events: auto;
+    background: rgba(255,224,130,.92); border-color: #8a6508;
   }
   body.touch-ui #padGear .tb {
-    position: static; border-radius: calc(var(--u) * 0.2); height: calc(var(--u) * 0.7);
-    padding: 0 calc(var(--u) * 0.2); font-size: calc(var(--u) * 0.29); gap: calc(var(--u) * 0.1);
-    min-width: calc(var(--u) * 1.52);
+    min-width: calc(var(--u) * 1.44); height: calc(var(--u) * 0.64);
+    font-size: calc(var(--u) * 0.24);
   }
-  body.touch-ui #padGear .tb-item b {
-    width: calc(var(--u) * 0.38); height: calc(var(--u) * 0.38); font-size: calc(var(--u) * 0.25);
-  }
-  body.touch-ui .tb-gear.g-ready { background: rgba(255,224,130,.92); border-color: #8a6508; }
+  /* 触屏端隐藏底部栏里的键盘键帽（1/2、Z/X/C），直接显示道具图标/装备名 */
+  body.touch-ui #padBar .tb-item b { display: none; }
+  body.touch-ui .tb-item.has { background: rgba(255,224,130,.9); border-color: #8a6508; }
+  body.touch-ui .tb-gear.g-ready { background: rgba(255,224,130,.88); border-color: #8a6508; }
   body.touch-ui .tb-gear.g-on {
-    background: rgba(150,214,170,.95); border-color: #1f6b46; color: #123c28;
+    background: rgba(150,214,170,.92); border-color: #1f6b46; color: #123c28;
     animation: gearPulse .7s ease-in-out infinite alternate;
   }
-  body.touch-ui .tb-gear.g-cd { background: rgba(226,220,206,.82); color: #7c7568; }
+  body.touch-ui .tb-gear.g-cd { background: rgba(226,220,206,.66); color: #6e685c; }
   body.touch-ui .tb-gear.g-cd b { background: #7c7568; }
-  @keyframes gearPulse { from { transform: scale(1); } to { transform: scale(1.06); } }
+  @keyframes gearPulse { from { transform: scale(1); } to { transform: scale(1.05); } }
   #rotateTip {
     position: fixed; inset: 0; z-index: 99; background: #1b1917; color: #faf6ed;
     flex-direction: column; align-items: center; justify-content: center; gap: 14px; text-align: center;
@@ -219,29 +252,32 @@
     aria-label="下课别走：横板动作游戏 P0 可玩 Demo，使用键盘 A D 移动、W 跳跃、J 拳法、K “没办法”防御/精防、L 后撤步、R 问号攻击；触屏设备使用屏幕虚拟按键"></canvas>
   <!-- v0.9.4：手机触屏虚拟按键（仅触屏设备显示） -->
   <div id="pad" aria-hidden="true">
-    <div id="joyZone" aria-label="虚拟摇杆：左右滑动移动，上推跳跃">
+    <div id="joyZone" aria-label="虚拟摇杆：左右滑动移动，上推跳跃，下推拾取">
       <div id="joy">
         <i class="ja ja-u" aria-hidden="true">▲</i>
+        <i class="ja ja-d" aria-hidden="true">▼</i>
         <i class="ja ja-l" aria-hidden="true">◀</i>
         <i class="ja ja-r" aria-hidden="true">▶</i>
         <div id="joyKnob" aria-hidden="true"></div>
       </div>
     </div>
+    <button class="tb tb-pause" data-act="pause" aria-label="暂停">⏸</button>
     <button class="tb" data-act="pickup" aria-label="拾取">拾</button>
     <button class="tb" data-act="ult" aria-label="问号攻击">问<i class="ult-lab"></i></button>
     <button class="tb" data-act="backstep" aria-label="后撤步">闪</button>
     <button class="tb" data-act="guard" aria-label="防御精防">防</button>
     <button class="tb" data-act="punch" aria-label="逆天拳法">拳</button>
-    <div id="padC">
-      <button class="tb tb-pause" data-act="pause" aria-label="暂停">暂停</button>
-      <button class="tb tb-item" data-item="0" aria-label="喝道具1"><b>1</b><span>空</span></button>
-      <button class="tb tb-item" data-item="1" aria-label="喝道具2"><b>2</b><span>空</span></button>
-    </div>
-    <!-- 主动装备键（Z / X / C）：有主动装备时才出现，独立一排放在道具键上方 -->
-    <div id="padGear" aria-label="主动装备">
-      <button class="tb tb-item tb-gear" data-gear="0" aria-label="主动装备1（Z）" style="display:none"><b>Z</b><span>就绪</span></button>
-      <button class="tb tb-item tb-gear" data-gear="1" aria-label="主动装备2（X）" style="display:none"><b>X</b><span>就绪</span></button>
-      <button class="tb tb-item tb-gear" data-gear="2" aria-label="主动装备3（C）" style="display:none"><b>C</b><span>就绪</span></button>
+    <!-- 左侧竖列：道具与主动装备放在左摇杆正上方，底部中间彻底清空 -->
+    <div id="padBar">
+      <div id="padC">
+        <button class="tb tb-item" data-item="0" aria-label="喝道具1"><b>1</b><span>空</span></button>
+        <button class="tb tb-item" data-item="1" aria-label="喝道具2"><b>2</b><span>空</span></button>
+      </div>
+      <div id="padGear" aria-label="主动装备">
+        <button class="tb tb-item tb-gear" data-gear="0" aria-label="主动装备1（Z）" style="display:none"><b>Z</b><span>就绪</span></button>
+        <button class="tb tb-item tb-gear" data-gear="1" aria-label="主动装备2（X）" style="display:none"><b>X</b><span>就绪</span></button>
+        <button class="tb tb-item tb-gear" data-gear="2" aria-label="主动装备3（C）" style="display:none"><b>C</b><span>就绪</span></button>
+      </div>
     </div>
   </div>
   <div id="rotateTip"><div class="rot-ico">📱</div><div class="rot-t">请把手机横过来玩</div><div class="rot-s">横屏后虚拟按键会自动出现</div></div>
@@ -4043,11 +4079,12 @@ canvas.addEventListener('pointerdown', e => {
 const padItems = [];
 let resetTouchJoy = () => {};
 const padGearBtns = [];
-let padUltBtn = null, _padUltSig = '';
+let padUltBtn = null, _padUltSig = '', padPickupBtn = null, _padPickupNear = false;
 (function initTouchPad() {
   const padEl = document.getElementById('pad');
   if (!padEl) return;
   padUltBtn = padEl.querySelector('.tb[data-act="ult"]');
+  padPickupBtn = padEl.querySelector('.tb[data-act="pickup"]');
   const press = act => {
     audio.ensure(); input.anyGestureAt = game.clock;
     if (act === 'guard') {
@@ -4066,7 +4103,7 @@ let padUltBtn = null, _padUltSig = '';
   const joyKnob = document.getElementById('joyKnob');
   if (joyZone && joyEl && joyKnob) {
     let joyPid = null, joyCx = 0, joyCy = 0, joyMaxR = 40;
-    let joyDir = 0, joyUp = false;
+    let joyDir = 0, joyUp = false, joyDn = false;
     const setJoyDir = d => {
       if (d === joyDir) return;
       if (joyDir === -1) release('left');
@@ -4084,6 +4121,13 @@ let padUltBtn = null, _padUltSig = '';
       else release('jump');
       joyEl.classList.toggle('dir-u', up);
     };
+    const setJoyDown = dn => {
+      if (dn === joyDn) return;
+      joyDn = dn;
+      if (dn) press('pickup');
+      else release('pickup');
+      joyEl.classList.toggle('dir-d', dn);
+    };
     const updateJoy = (cx, cy) => {
       let dx = cx - joyCx, dy = cy - joyCy;
       const dist = Math.hypot(dx, dy);
@@ -4099,15 +4143,18 @@ let padUltBtn = null, _padUltSig = '';
       else if (nx >= 0.24) nd = 1;
       else if (Math.abs(nx) < 0.15) nd = 0;
       setJoyDir(nd);
-      // 上推触发跳跃（阈值偏高防误触，右手「跳」键保留可独立使用）
+      // 上推触发跳跃（阈值偏高防误触）；下推触发拾取（无下蹲动作，靠近道具可直接下拉拾取）
       if (!joyUp && ny <= -0.62) setJoyUp(true);
       else if (joyUp && ny > -0.42) setJoyUp(false);
+      if (!joyDn && ny >= 0.62) setJoyDown(true);
+      else if (joyDn && ny < 0.42) setJoyDown(false);
     };
     resetTouchJoy = () => {
       setJoyDir(0);
       setJoyUp(false);
+      setJoyDown(false);
       joyPid = null;
-      joyEl.classList.remove('active', 'dir-l', 'dir-r', 'dir-u');
+      joyEl.classList.remove('active', 'dir-l', 'dir-r', 'dir-u', 'dir-d');
       joyKnob.style.transform = '';
       joyEl.style.left = '';
       joyEl.style.top = '';
@@ -4245,7 +4292,10 @@ if (show !== _padShow) {
         el.classList.toggle('g-cd', st.left <= 0 && st.cd > 0);
         el.classList.toggle('g-ready', st.left <= 0 && st.cd <= 0);
         const sp = el.querySelector('span');
-        if (sp) sp.textContent = st.left > 0 ? (Math.ceil(st.left * 10) / 10) + 's' : (st.cd > 0 ? '冷 ' + Math.ceil(st.cd) + 's' : '就绪');
+        if (sp) {
+          const gName = (a.def && a.def.name) ? a.def.name : '主动';
+          sp.textContent = st.left > 0 ? (gName + ' ' + (Math.ceil(st.left * 10) / 10) + 's') : (st.cd > 0 ? (gName + ' ' + Math.ceil(st.cd) + 's') : gName);
+        }
       }
     }
   }
@@ -4266,6 +4316,15 @@ if (show !== _padShow) {
       if (lab) lab.textContent = uReady ? '就绪!' : pctI + '%';
     }
   }
+  // 拾取键：仅在附近有可拾取道具时浮现，减少常驻按钮遮挡
+  if (typeof padPickupBtn !== 'undefined' && padPickupBtn) {
+    const pMul = (game.mode === 'rogue' && typeof rgPickupRangeMul === 'function') ? rgPickupRangeMul() : 1;
+    const nearPk = (typeof nearestPickup === 'function' && game.state === 'playing') ? !!nearestPickup(128 * pMul) : false;
+    if (nearPk !== _padPickupNear) {
+      _padPickupNear = nearPk;
+      padPickupBtn.classList.toggle('pu-near', nearPk);
+    }
+  }
   if (!padItems.length) return;
   const inv = (typeof player !== 'undefined' && player && player.inv) ? player.inv : [];
   const sig = inv.join(',');
@@ -4275,7 +4334,8 @@ if (show !== _padShow) {
     const el = padItems[i]; if (!el) continue;
     const t = inv[i];
     el.classList.toggle('has', !!t);
-    const sp = el.querySelector('span'); if (sp) sp.textContent = t ? (t === 'beer' ? '扎啤' : '白酒') : '空';
+  const sp = el.querySelector('span');
+    if (sp) sp.textContent = t ? (t === 'beer' ? '🍺 扎啤' : '🍶 白酒') : '空';
   }
 }
 
@@ -6441,6 +6501,8 @@ let game = {
   banner: { title: '', sub: '', t: 0, dur: 2.2 },
   waveBanner: { title: '', t: 0 },
   redHint: 0,
+  pickupHint: 0,
+  pickupHintShown: false,
   roomStart: null,
   upgradeChoices: [],
   cardRects: [],
@@ -6728,6 +6790,12 @@ function spawnPickup(type, x, y, vx = null, vy = -330) {
   };
   pickups.push(pk);
   addEffect('pickupDrop', { x: pk.x, y: pk.y, t: 0, dur: 0.42, kind: type });
+  // 第一关首次掉落道具时弹出拾取提示（每局仅提示一次）
+  const isStage1 = game.mode === 'rogue' ? (typeof ROG !== 'undefined' && ROG.run && ROG.run.round === 0) : (game.roomIdx === 0);
+  if (isStage1 && !game.pickupHintShown) {
+    game.pickupHintShown = true;
+    game.pickupHint = 4.2;
+  }
   return pk;
 }
 function rollPickupDrop(e) {
@@ -6781,7 +6849,8 @@ function tryPickup() {
   addEffect('pickupBurst', { x: player.x, y: player.y - 100, t: 0, dur: 0.42, kind: pk.type });
   const cols = pk.type === 'beer' ? ['#ffd76a', '#f2b53c', '#fff6d8'] : ['#bfe0ff', '#7fb0e8', '#fff6d8'];
   spawnParticles(player.x, player.y - 112, 8, { colors: cols, speed: [70, 190], angle: [-Math.PI, 0], gravity: 300, size: [2, 3.6], life: [0.25, 0.5], shape: 'spark' });
-  addPopup(player.x, player.y - 160, '收进背包 [' + slot + '] ' + def.name, INK, 24, PAPER_LIGHT, 1.05);
+  game.pickupHint = 0;
+  addPopup(player.x, player.y - 160, TOUCH_UI ? ('已拾取 ' + def.name) : ('收进背包 [' + slot + '] ' + def.name), INK, 24, PAPER_LIGHT, 1.05);
   audio.select();
   return true;
 }
@@ -9440,20 +9509,20 @@ function drawPickupTag(x, y, text, ok, hot) {
   ctx.save();
   ctx.font = '900 17px "KaiTi","STKaiti","Microsoft YaHei",serif';
   let tw = 96; try { tw = ctx.measureText(text).width; } catch (e) { }
-  const w = tw + 26, h = 28;
+  const w = tw + (hot && ok ? 40 : 26), h = 28;
   ctx.globalAlpha *= 0.95;
   inkRoundRect(x - w / 2, y - h / 2, w, h, 8, ok ? 'rgba(251,248,240,.96)' : 'rgba(226,220,208,.94)', hot && ok ? '#b8860f' : (ok ? INK : INK_SOFT), hot && ok ? 3 : 2.2);
   if (hot && ok) {
-    // 按 E 拾取：左侧加一枚小键帽（触屏设备显示「拾」）
+    // 按 E 拾取：左侧加一枚小键帽（触屏设备显示「▼」提示摇杆下推拾取）
     const kx = x - w / 2 + 4, ky = y - 11;
     inkRoundRect(kx, ky, 22, 22, 5, INK, INK, 1.8);
     ctx.fillStyle = PAPER_LIGHT; ctx.font = TOUCH_UI ? '900 13px "KaiTi","Microsoft YaHei",serif' : '900 15px "Arial Black","Microsoft YaHei",sans-serif';
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.fillText(TOUCH_UI ? '拾' : 'E', kx + 11, ky + 12);
+    ctx.fillText(TOUCH_UI ? '▼' : 'E', kx + 11, ky + 12);
   }
   ctx.fillStyle = ok ? INK : INK_SOFT; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   ctx.font = '900 17px "KaiTi","STKaiti","Microsoft YaHei",serif';
-  ctx.fillText(text, hot && ok ? x + 10 : x, y + 1);
+  ctx.fillText(text, hot && ok ? x + 13 : x, y + 1);
   ctx.restore();
 }
 function drawBeerMug(x, y, t, seed, scale, opts) {
@@ -11232,18 +11301,21 @@ function drawItemSlot(x, y, w, h, keyLabel, type, active, usable) {
   const has = !!type;
   inkRoundRect(x + 3, y + 4, w, h, 8, 'rgba(38,34,31,.15)', null);
   inkRoundRect(x, y, w, h, 8, has ? '#fcf8ee' : 'rgba(236,230,218,.88)', active ? RED : (usable ? '#b8860f' : INK), active ? 3.0 : (usable ? 2.8 : 2.2));
-  // 键帽
-  const kx = x + 7, ky = y + (h - 21) / 2;
-  inkRoundRect(kx, ky, 21, 21, 5, active ? RED : INK, INK, 1.8);
-  text(keyLabel, kx + 10.5, ky + 11, 15, PAPER_LIGHT, 'center', '"Microsoft YaHei",sans-serif', '900', 'middle');
+  // 键帽（触屏设备无实体按键 1/2，隐藏键帽让出更清爽的图标空间）
+  if (!TOUCH_UI) {
+    const kx = x + 7, ky = y + (h - 21) / 2;
+    inkRoundRect(kx, ky, 21, 21, 5, active ? RED : INK, INK, 1.8);
+    text(keyLabel, kx + 10.5, ky + 11, 15, PAPER_LIGHT, 'center', '"Microsoft YaHei",sans-serif', '900', 'middle');
+  }
+  const offX = TOUCH_UI ? -14 : 0;
   if (has) {
     const def = CFG.pickups[type];
-    const ix = x + 40, iy = y + h - 4;
+    const ix = x + 40 + offX, iy = y + h - 4;
     if (type === 'beer') drawBeerMug(ix, iy, 0, 0.3, 0.46, { shadow: false });
     else drawBaijiuBottle(ix, iy, 0, 0.3, 0.46, { shadow: false });
-    text(def.name, x + 58, y + h / 2 + 1, 16, INK, 'left', '"KaiTi","Microsoft YaHei",serif', '900', 'middle');
+    text(def.name, x + 58 + offX, y + h / 2 + 1, 16, INK, 'left', '"KaiTi","Microsoft YaHei",serif', '900', 'middle');
   } else {
-    text('空', x + 56, y + h / 2 + 1, 14, 'rgba(38,34,31,.34)', 'center', '"KaiTi",serif', '700', 'middle');
+    text('空', x + (TOUCH_UI ? w / 2 : 56), y + h / 2 + 1, 14, 'rgba(38,34,31,.34)', 'center', '"KaiTi",serif', '700', 'middle');
   }
 }
 /* ---------- 手绘漫画圆形角色头像 Logo（支持选人/开始页/HUD 实时表情） ---------- */
@@ -11603,7 +11675,20 @@ function drawRedHint(t) {
   inkRoundRect(x + 3, y + 4, w, h, 8, 'rgba(38,34,31,.22)', null);
   inkRoundRect(x, y, w, h, 8, RED, INK, 3.2);
   ctx.globalAlpha = a * (0.75 + 0.25 * p);
-  text('红光来袭！用 L 后撤步无敌帧穿过', W / 2, y + h / 2 + 1, 21, PAPER_LIGHT, 'center', '"KaiTi","Microsoft YaHei",serif', '900', 'middle');
+  text(TOUCH_UI ? '红光来袭！点「闪」无敌帧穿过' : '红光来袭！用 L 后撤步无敌帧穿过', W / 2, y + h / 2 + 1, 21, PAPER_LIGHT, 'center', '"KaiTi","Microsoft YaHei",serif', '900', 'middle');
+  ctx.restore();
+}
+function drawPickupHint(t) {
+  if (game.pickupHint <= 0 || game.redHint > 0) return;
+  const a = Math.min(1, game.pickupHint / 0.5);
+  const bob = Math.sin(t * 7) * 2.5;
+  ctx.save();
+  ctx.globalAlpha = a;
+  const msg = TOUCH_UI ? '掉落道具！摇杆下推「▼」或点「拾」' : '道具掉落！靠近按 E 拾取';
+  const w = TOUCH_UI ? 356 : 260, h = 34, x = W / 2 - w / 2, y = 78 + bob;
+  inkRoundRect(x + 3, y + 4, w, h, 8, 'rgba(38,34,31,.18)', null);
+  inkRoundRect(x, y, w, h, 8, '#fff2c2', '#b8860f', 2.8);
+  text(msg, W / 2, y + h / 2 + 1, 17.5, '#5a3a00', 'center', '"KaiTi","Microsoft YaHei",serif', '900', 'middle');
   ctx.restore();
 }
 function drawBanner(t) {
@@ -11778,6 +11863,7 @@ function drawHUD(t) {
   drawBossBar(t);
   drawCombo(t);
   drawRedHint(t);
+  drawPickupHint(t);
   drawBanner(t);
   drawWaveBanner(t);
   drawClearBanner(t);
@@ -11827,7 +11913,7 @@ function drawUpgradeOverlay(t) {
     text('已选择 ' + (player.upg[u.id] || 0) + ' 次', cw / 2, ch - 22, 16, INK_SOFT, 'center', '"KaiTi","Microsoft YaHei",serif', '700');
     ctx.restore();
   }
-  outlinedText('按 1 / 2 / 3 或点击卡片 · 李艺洁的课间仍将继续', W / 2, 632, 20, INK_SOFT, PAPER_LIGHT, 3, 'center', '"KaiTi","Microsoft YaHei",serif');
+  outlinedText(TOUCH_UI ? '点击卡片选择 · 李艺洁的课间仍将继续' : '按 1 / 2 / 3 或点击卡片 · 李艺洁的课间仍将继续', W / 2, 632, 20, INK_SOFT, PAPER_LIGHT, 3, 'center', '"KaiTi","Microsoft YaHei",serif');
   ctx.restore();
 }
 function rankTitle() {
@@ -11857,7 +11943,7 @@ function drawDeadOverlay(t) {
   const p = 1 + 0.04 * Math.sin(t * 6);
   ctx.save(); ctx.translate(W / 2, 552); ctx.scale(p, p);
   inkRoundRect(-230, -34, 460, 68, 12, YELLOW, INK, 3.8);
-  text('按 Enter / 点击 · 从本关重来', 0, 1, 26, INK, 'center', '"KaiTi","Microsoft YaHei",serif', '900', 'middle');
+  text(TOUCH_UI ? '点击屏幕 · 从本关重来' : '按 Enter / 点击 · 从本关重来', 0, 1, 26, INK, 'center', '"KaiTi","Microsoft YaHei",serif', '900', 'middle');
   ctx.restore();
   text('重来时保留进本关前的血量与能量（背包也一并恢复）。', W / 2, 616, 18, 'rgba(250,246,237,.85)', 'center', '"KaiTi","Microsoft YaHei",serif', '700');
   ctx.restore();
@@ -11907,7 +11993,7 @@ function drawWinOverlay(t) {
   const pu = 1 + 0.04 * Math.sin(t * 6);
   ctx.save(); ctx.translate(W / 2, 600); ctx.scale(pu, pu);
   inkRoundRect(-220, -34, 440, 68, 12, YELLOW, INK, 3.8);
-  text('按 Enter / 点击 · 返回标题再战', 0, 1, 26, INK, 'center', '"KaiTi","Microsoft YaHei",serif', '900', 'middle');
+  text(TOUCH_UI ? '点击屏幕 · 返回标题再战' : '按 Enter / 点击 · 返回标题再战', 0, 1, 26, INK, 'center', '"KaiTi","Microsoft YaHei",serif', '900', 'middle');
   ctx.restore();
   if (bestRecord) {
     text('最佳记录：' + fmtTime(bestRecord.time) + ' · 倒下 ' + bestRecord.deaths + ' 次', W / 2, 668, 18, INK_SOFT, 'center', '"KaiTi","Microsoft YaHei",serif', '700');
@@ -12690,12 +12776,12 @@ function drawControlsModal(t) {
   ctx.stroke();
 
   const rows = TOUCH_UI ? [
-    ['移动 / 跳', '左下摇杆 ◀ ▶ 移动、上推跳跃 ·「跳」键跳跃（躲地面横扫）'],
+    ['移动 / 跳', '左下摇杆左右滑动移动、上推跳跃、下推拾取'],
     ['拳 / 闪', '「拳」四段逆天拳法 ·「闪」后撤步无敌帧（红光必躲）'],
     ['防 / 精防', '点按「防」精防踢飞或 3 倍弹反 · 按住 = “没办法”防御'],
     ['大招 · 莫名', '能量满 100 点「问」释放全屏问号雨（触发时停特写）'],
-    ['拾取 · 喝酒', '「拾」捡道具入包 · 底部 1/2 喝扎啤回血 / 白酒回蓝'],
-    ['装备 / 摊位', '主动装备点上方 Z/X/C 键 · 轮回各界面直接点按操作']
+    ['拾取 · 喝酒', '靠近道具摇杆下推「▼」或点「拾」入包 · 摇杆上方点酒饮用'],
+    ['主动装备', '获得主动装备后显示在左侧摇杆上方，直接点击释放']
   ] : [
     ['A / D / W', '左右移动 · W / Space 跳跃（可躲地面横扫）'],
     ['J / L', 'J 四段逆天拳法 · L 后撤步无敌帧（红光只能这样躲）'],
@@ -12710,7 +12796,7 @@ function drawControlsModal(t) {
     text(r[0], bx.x + 104, ry + 1, 15.5, i === 2 || i === 5 ? RED_DARK : BLUE_DARK, 'center', '"Microsoft YaHei",sans-serif', '900', 'middle');
     text(r[1], bx.x + 188, ry + 1, 17, INK, 'left', '"KaiTi","Microsoft YaHei",serif', '700', 'middle');
   });
-  text(TOUCH_UI ? '底部「暂停」暂停 · 清场后摇杆向右走到尽头 · 竖屏会自动暂停' : 'P / ESC 暂停 · F3 性能监控 · 清场后向右走到尽头进下一间教室', bx.x + bx.w / 2, bx.y + bx.h - 94, 15, INK_SOFT, 'center', TOUCH_UI ? '"Microsoft YaHei","PingFang SC",sans-serif' : '"KaiTi","Microsoft YaHei",serif', '700', 'middle');
+  text(TOUCH_UI ? '右上角「暂停」暂停 · 清场后摇杆向右走到尽头 · 竖屏会自动暂停' : 'P / ESC 暂停 · F3 性能监控 · 清场后向右走到尽头进下一间教室', bx.x + bx.w / 2, bx.y + bx.h - 94, 15, INK_SOFT, 'center', TOUCH_UI ? '"Microsoft YaHei","PingFang SC",sans-serif' : '"KaiTi","Microsoft YaHei",serif', '700', 'middle');
 
   const ok = CONTROLS_MODAL_UI.okBtn;
   const hovOk = pointInRect(input.mouse, ok);
@@ -13137,7 +13223,7 @@ function resetTitle() {
   game.state = 'title'; game.paused = false;
   game.roomIdx = 0; game.waveIdx = 0; game.waveDelay = 0; game.waveActive = false; game.roomKills = 0;
   game.time = 0; game.slowmo = 0; game.hitstop = 0; game.shake = 0; game.flash = 0;
-  game.redHint = 0; game.banner = { title: '', sub: '', t: 0, dur: 2.0 };
+  game.redHint = 0; game.pickupHint = 0; game.pickupHintShown = false; game.banner = { title: '', sub: '', t: 0, dur: 2.0 };
   game.waveBanner = { title: '', t: 0 };
   game.upgradeChoices = []; game.cardRects = []; game.hoverCard = -1;
   game.deathDelay = 0; game.winDelay = 0; game.roomStart = null;
@@ -13731,6 +13817,7 @@ function updateGame(dtReal) {
   if (game.shake < 0.2) game.shake = 0;
   game.flash = Math.max(0, game.flash - dtReal * 2.2);
   game.redHint = Math.max(0, game.redHint - dtReal);
+  game.pickupHint = Math.max(0, game.pickupHint - dtReal);
   if (game.banner && game.banner.t > 0) game.banner.t = Math.max(0, game.banner.t - dtReal);
   if (game.waveBanner && game.waveBanner.t > 0) game.waveBanner.t = Math.max(0, game.waveBanner.t - dtReal);
 
@@ -15370,7 +15457,7 @@ function rgBuySlot(idx) {
   } else if (s.kind === 'outline') {
     if (!run.outlines.includes(s.id)) run.outlines.push(s.id); ok = true;
   } else if (s.kind === 'supply') {
-    if (player && player.inv && player.inv.length < invMax()) { player.inv.push(s.id); ok = true; rgToast('已放进背包：战斗中按 1 / 2 喝', INK); }
+    if (player && player.inv && player.inv.length < invMax()) { player.inv.push(s.id); ok = true; rgToast(TOUCH_UI ? '已放进背包：战斗中点左侧酒按钮喝' : '已放进背包：战斗中按 1 / 2 喝', INK); }
     else { audio.deny(); rgToast('背包满了（最多 ' + invMax() + ' 个）', RED); return; }
   }
   if (!ok) return;
@@ -16338,7 +16425,7 @@ function drawRogueWorldHUD(t) {
     const gd = rgGearDef(g.id);
     rowsG.push({ kind: 'gear', name: rgGearName(g), cheats: g.cheats, slots: rgGearSlots(g), book: g.kind === 'book', activeId: (gd && gd.active) ? g.id : null });
   }
-  const GH = 24 + rowsG.length * 21 + 21 + 26 + 8;
+  const GH = 24 + rowsG.length * 21 + 21 + (TOUCH_UI ? 0 : 26) + 8;
   rgHudCard(GX, GY, GW, GH, 12, 'rgba(250,246,237,.93)', INK, 2.6);
   text('装备栏', GX + 12, GY + 17, 13.5, INK, 'left', RG_FONT_UI, '900');
   const usedSlots = rgSlotsUsed(run);
@@ -16356,8 +16443,8 @@ function drawRogueWorldHUD(t) {
     if (h.kind === 'weapon') {
       text(rgFitUnits(W0.desc, 24.5), cx, ry + 11, 11.5, INK_SOFT, 'left', RG_FONT_UI, '700', 'middle');
     } else {
-      if (h.activeId && actIdx[h.activeId] != null) {
-        // 主动装备：名字后面挂键位徽标
+      if (!TOUCH_UI && h.activeId && actIdx[h.activeId] != null) {
+        // 主动装备：桌面端名字后面挂键位徽标 Z/X/C
         inkRoundRect(cx, ry + 2, 18, 16, 4, '#c22b1e', null);
         text(RG_ACTIVE_KEYS[actIdx[h.activeId]], cx + 9, ry + 10.5, 11.5, PAPER_LIGHT, 'center', RG_FONT_UI, '900', 'middle');
         cx += 22;
@@ -16381,8 +16468,8 @@ function drawRogueWorldHUD(t) {
   const insNames = run.insights.map(it => { const d = rgInsight(it.id); return d ? d.name + (it.lv > 1 ? '②③④'[it.lv - 2] : '') : ''; }).filter(Boolean).join(' · ') || '无';
   text('顿悟', GX + 12, ry + 12, 12, INK_SOFT, 'left', RG_FONT_UI, '800', 'middle');
   text(rgFitUnits(insNames, 30.5), GX + 44, ry + 12, 12.5, run.insights.length ? '#9e2b25' : '#9a9488', 'left', RG_FONT_UI, '800', 'middle');
-  // 主动装备键位：Z / X / C 三槽（预留给后续新增的主动装备）
-  {
+  // 主动装备键位：Z / X / C 三槽（仅桌面端显示，触屏端直接看底部主动装备按钮）
+  if (!TOUCH_UI) {
     const ay = ry + 21 + 12;
     text('主动', GX + 12, ay, 12, INK_SOFT, 'left', RG_FONT_UI, '800', 'middle');
     for (let i = 0; i < RG_ACTIVE_KEYS.length; i++) {
@@ -16518,6 +16605,7 @@ function drawRogueWorldHUD(t) {
   /* ---------- 9. 教导主任 / 键位提示 / 低血量提示 ---------- */
   rgDrawEnforcer(t);
   if (!TOUCH_UI) outlinedText('A/D 移动 · J 拳 · K 防/精防 · L 后撤 · R 问号 · E 拾取 · 1/2 喝', W - 16, H - 14, 12.5, '#f6f1e6', '#26221f', 3.5, 'right', RG_FONT_UI, '700');
+  drawPickupHint(t);
   if (player && !player.dead && player.hp < player.maxHp * 0.3 && player.hp > 0) {
     ctx.save(); ctx.strokeStyle = `rgba(221,69,57,${0.25 + 0.2 * Math.sin(t * 8)})`; ctx.lineWidth = 10; ctx.strokeRect(5, 5, W - 10, H - 10); ctx.restore();
   }
@@ -16597,10 +16685,10 @@ function drawRoguePick(t) {
     text(prevLabel, x + cw / 2, y + chh - 78, 12, kcol, 'center', RG_FONT_UI, '800');
     rgPara(prevTxt, x + cw / 2, y + chh - 58, 12.5, cw >= 280 ? 20 : 17, INK_SOFT, 'center', 15.5, 2, '600');
     inkRoundRect(x + cw / 2 - 52, y + chh - 34, 104, 26, 8, '#efe8d8', INK, 1.8);
-    text('按 ' + (i + 1) + ' / 点击', x + cw / 2, y + chh - 20, 13, INK, 'center', RG_FONT_UI, '700', 'middle');
+    text(TOUCH_UI ? '点击选择' : ('按 ' + (i + 1) + ' / 点击'), x + cw / 2, y + chh - 20, 13, INK, 'center', RG_FONT_UI, '700', 'middle');
     rgPushHit(x, y, cw, chh, 'pick', i);
   }
-  text('按 1 / 2 / 3 或点击卡片选择（超时自动拿第 1 张）', W / 2, 556, 15, '#d9d0bf', 'center', RG_FONT_UI, '600');
+  text(TOUCH_UI ? '点击卡片选择（超时自动拿第 1 张）' : '按 1 / 2 / 3 或点击卡片选择（超时自动拿第 1 张）', W / 2, 556, 15, '#d9d0bf', 'center', RG_FONT_UI, '600');
 }
 
 /* ----- 课间休息：小卖部 ----- */
@@ -16778,7 +16866,8 @@ function drawRogueShop(t) {
       title = def.name + ' [' + def.slots + '格]';
       if (def.active) {
         const ownedAct = rgActiveSlots().length;
-        sub = '主动装备 · #' + (def.tag || '通用') + ' · ' + (ownedAct < 3 ? ('键 ' + RG_ACTIVE_KEYS[ownedAct]) : '无空键位');
+        const slotTip = TOUCH_UI ? (ownedAct < 3 ? '可装备（左侧点按）' : '主动槽已满') : (ownedAct < 3 ? ('键 ' + RG_ACTIVE_KEYS[ownedAct]) : '无空键位');
+        sub = '主动装备 · #' + (def.tag || '通用') + ' · ' + slotTip;
       } else sub = '装备 · #' + (def.tag || '通用');
       desc = def.desc;
       if (!s.sold && rgHover(x, y, w, h)) gearTip = { def, x, y, w };
@@ -16897,7 +16986,7 @@ function drawRogueMini(t) {
         const cx = W / 2 - 286 + (i % 2) * 296, cy = 316 + Math.floor(i / 2) * 80;
         rgBtn(cx, cy, 276, 62, labels[i] + '.  ' + q.opts[i], 'mini_opt', i, { size: 27, fill: '#fffdf6', r: 12 });
       }
-      text('点击选项或按 1-4（倒计时结束算答错）', W / 2, 510, 16, INK_SOFT, 'center', RG_FONT_UI, '600');
+      text(TOUCH_UI ? '点击选项作答（倒计时结束算答错）' : '点击选项或按 1-4（倒计时结束算答错）', W / 2, 510, 16, INK_SOFT, 'center', RG_FONT_UI, '600');
     }
   }
   if (m.phase === 'done') {
@@ -16931,7 +17020,7 @@ function drawRogueEnd(t) {
   text('（星数 ×2 + Boss ×10' + (res.win ? ' + 通关 30' : '') + (res.drag ? ' + 拖堂 16' : '') + ' = 基础，再乘难度倍率；首通另加 80）', W / 2, ly + 84, 14, INK_SOFT, 'center', RG_FONT_UI, '600');
   rgBtn(346, 566, 280, 54, '再来一局', 'end_again', null, { fill: YELLOW, size: 23, r: 12 });
   rgBtn(654, 566, 280, 54, '返回标题', 'end_title', null, { fill: '#f1eadb', size: 23, r: 12 });
-  text('Enter 返回标题', W / 2, 640, 14.5, INK_SOFT, 'center', RG_FONT_UI, '600');
+  if (!TOUCH_UI) text('Enter 返回标题', W / 2, 640, 14.5, INK_SOFT, 'center', RG_FONT_UI, '600');
   drawRogueToast();
 }
 
