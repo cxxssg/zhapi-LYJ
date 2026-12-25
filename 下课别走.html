@@ -25,6 +25,7 @@
     position: relative;
     width: 100%; height: 100%;
     display: flex; align-items: center; justify-content: center;
+    touch-action: none;
   }
   #game {
     display: block; touch-action: none;
@@ -3821,16 +3822,19 @@ resizeCanvas();
 window.addEventListener('resize', resizeCanvas);
 if (TOUCH_UI) document.body.classList.add('touch-ui');
 
-// v1.0.2：iOS Safari 防误触缩放
+// v1.0.2：iOS 防误触缩放（Safari + iOS 上的 Edge / Chrome 等 WKWebView 浏览器）
 // iPhone 的 Safari 从 iOS 10 起会故意忽略 viewport 的 user-scalable=no / maximum-scale（为了无障碍），
 // 也无法用 touch-action:none 禁止捏合缩放。于是双指同时操作（左手摇杆 + 右手按键、换手、手掌边缘碰到屏幕）
-// 或快速连点两下，会被 Safari 当成「捏合 / 双击放大」，把整页放大且不会自己还原。
-// 这里直接拦掉 Safari 专有的 gesture 手势事件、多指 touchmove，以及同一位置 360ms 内的第二次点击。
+// 或快速连点两下，会被当成「捏合 / 双击放大」，把整页放大且不会自己还原。
+// iOS 上所有浏览器都是 WebKit 内核（Edge 用的是 WKWebView）：它默认尊重 user-scalable=no，
+// 但如果开启了 Edge 的「在所有网站上缩放」或自带双击缩放，页面照样会被放大——所以这里多层拦截：
+// ① Safari/WebKit 的 gesture 捏合事件；② 多指 touchmove；③ 快速双击（touchstart/touchend 两层都拦）。
+// 另：visualViewport.scale > 1 时记入 __zoomGuard.zoomed（说明是浏览器层放大，页面无法自行还原，需关浏览器开关/刷新）。
 (function installIOSZoomGuard() {
-  const stat = { gesture: 0, multiTouch: 0, doubleTap: 0 };
+  const stat = { gesture: 0, multiTouch: 0, doubleTap: 0, doubleTapStart: 0, zoomed: false, maxScale: 1 };
   window.__zoomGuard = stat;
   const block = e => { if (e.cancelable) e.preventDefault(); };
-  // ① Safari 专有 gesture 事件（双指捏合 / 双指轻点放大）：只要出现就取消默认缩放
+  // ① Safari / WebKit 专有 gesture 事件（双指捏合 / 双指轻点放大）：只要出现就取消默认缩放
   ['gesturestart', 'gesturechange', 'gestureend'].forEach(type => {
     document.addEventListener(type, e => { stat.gesture++; block(e); }, { capture: true, passive: false });
   });
@@ -3838,8 +3842,18 @@ if (TOUCH_UI) document.body.classList.add('touch-ui');
   document.addEventListener('touchmove', e => {
     if (e.touches && e.touches.length > 1) { stat.multiTouch++; block(e); }
   }, { capture: true, passive: false });
-  // ③ 兜底：快速双击同一处（双击放大）。只拦第二次 touchend 的默认行为，不影响 pointerdown 按下的按钮。
-  let lastAt = 0, lastX = 0, lastY = 0;
+  // ③ 快速双击同一处（双击放大）：touchstart 就先拦第二次按下（Edge 等浏览器在 touchstart 阶段就可能判定双击），
+  //    touchend 再兜底一次；只取消默认行为，pointerdown 已经先于 touchstart 派发，摇杆 / 按键不受影响。
+  let lastAt = 0, lastX = 0, lastY = 0, lastSAt = 0, lastSX = 0, lastSY = 0;
+  document.addEventListener('touchstart', e => {
+    if (!e.touches || e.touches.length !== 1) { lastSAt = 0; return; }
+    const t = e.touches[0];
+    const now = performance.now();
+    if (now - lastSAt < 340 && Math.hypot(t.clientX - lastSX, t.clientY - lastSY) < 36) {
+      stat.doubleTapStart++; block(e); lastSAt = 0; return;
+    }
+    lastSAt = now; lastSX = t.clientX; lastSY = t.clientY;
+  }, { capture: true, passive: false });
   document.addEventListener('touchend', e => {
     if (e.touches && e.touches.length > 0) {
       // 多指轻点结束：任一指还没抬起时直接清掉计时，避免被算成双击
@@ -3867,6 +3881,16 @@ if (TOUCH_UI) document.body.classList.add('touch-ui');
   };
   window.addEventListener('orientationchange', () => setTimeout(relock, 120));
   document.addEventListener('visibilitychange', () => { if (!document.hidden) relock(); });
+  // ⑤ 监控浏览器层缩放（Edge「在所有网站上缩放」/ 系统缩放等页面拦不住的情况）：仅记录，供排查
+  if (window.visualViewport) {
+    const onVV = () => {
+      const s = window.visualViewport.scale || 1;
+      if (s > stat.maxScale) stat.maxScale = Math.round(s * 1000) / 1000;
+      stat.zoomed = s > 1.02;
+    };
+    window.visualViewport.addEventListener('resize', onVV);
+    onVV();
+  }
 })();
 
 // 纸张颗粒：离屏生成，作为 pattern 使用

@@ -66,6 +66,24 @@ const URL = 'file:///' + path.resolve(__dirname, '..', '下课别走.html').repl
   const e3 = await endAt(402, 201);
   chk('间隔够久后的单击不拦截', e3.prevented === false && e3.stat === d0 + 1, e3);
 
+  // 4.5) touchstart 层：快速双击的第二次按下同样被拦截（Edge 等浏览器在 touchstart 阶段就可能判定双击）
+  const startAt = (x, y) => ev(([x, y]) => {
+    const c = document.getElementById('game');
+    const t = new Touch({ identifier: 10, target: c, clientX: x, clientY: y, pageX: x, pageY: y, screenX: x, screenY: y, radiusX: 8, radiusY: 8, force: 1 });
+    const e = new TouchEvent('touchstart', { bubbles: true, cancelable: true, touches: [t], targetTouches: [t], changedTouches: [t] });
+    c.dispatchEvent(e);
+    return { prevented: e.defaultPrevented, stat: window.__zoomGuard.doubleTapStart };
+  }, [x, y]);
+  const st0 = await ev(() => window.__zoomGuard.doubleTapStart);
+  const s1 = await startAt(500, 220);
+  await page.waitForTimeout(70);
+  const s2 = await startAt(501, 221);
+  chk('touchstart 快速双击：第一次不拦，第二次被拦截', s1.prevented === false && s2.prevented === true && s2.stat === st0 + 1, { s1, s2 });
+  await page.waitForTimeout(420);
+  const s3 = await startAt(501, 221);
+  chk('touchstart 间隔够久后的单击不拦截', s3.prevented === false && s3.stat === st0 + 1, s3);
+  chk('视觉缩放监控存在（__zoomGuard.zoomed / maxScale）', await ev(() => typeof window.__zoomGuard.zoomed === 'boolean' && typeof window.__zoomGuard.maxScale === 'number'), await ev(() => ({ zoomed: window.__zoomGuard.zoomed, maxScale: window.__zoomGuard.maxScale })));
+
   // 5) 多指同时按（摇杆 + 拳键）的 Pointer 操作不受影响
   const combo = await ev(async () => {
     const z = document.getElementById('joyZone');
