@@ -138,6 +138,27 @@
     background: #26221f; color: #faf6ed; font: 900 calc(var(--u) * 0.28)/1 "Microsoft YaHei",sans-serif;
   }
   body.touch-ui .tb-item.has { background: rgba(255,224,130,.92); border-color: #8a6508; }
+  /* 主动装备键（Z/X/C，轮回校园专属）：独立成一排悬浮在底部道具键上方，不再挤占中部一行 */
+  body.touch-ui #padGear {
+    position: absolute; left: 50%; bottom: calc(var(--u) * 1.22); transform: translateX(-50%);
+    z-index: 2; display: flex; align-items: center; gap: calc(var(--u) * 0.16); pointer-events: none;
+  }
+  body.touch-ui #padGear .tb {
+    position: static; border-radius: calc(var(--u) * 0.2); height: calc(var(--u) * 0.7);
+    padding: 0 calc(var(--u) * 0.2); font-size: calc(var(--u) * 0.29); gap: calc(var(--u) * 0.1);
+    min-width: calc(var(--u) * 1.52);
+  }
+  body.touch-ui #padGear .tb-item b {
+    width: calc(var(--u) * 0.38); height: calc(var(--u) * 0.38); font-size: calc(var(--u) * 0.25);
+  }
+  body.touch-ui .tb-gear.g-ready { background: rgba(255,224,130,.92); border-color: #8a6508; }
+  body.touch-ui .tb-gear.g-on {
+    background: rgba(150,214,170,.95); border-color: #1f6b46; color: #123c28;
+    animation: gearPulse .7s ease-in-out infinite alternate;
+  }
+  body.touch-ui .tb-gear.g-cd { background: rgba(226,220,206,.82); color: #7c7568; }
+  body.touch-ui .tb-gear.g-cd b { background: #7c7568; }
+  @keyframes gearPulse { from { transform: scale(1); } to { transform: scale(1.06); } }
   #rotateTip {
     position: fixed; inset: 0; z-index: 99; background: #1b1917; color: #faf6ed;
     flex-direction: column; align-items: center; justify-content: center; gap: 14px; text-align: center;
@@ -177,9 +198,12 @@
       <button class="tb tb-pause" data-act="pause" aria-label="暂停">暂停</button>
       <button class="tb tb-item" data-item="0" aria-label="喝道具1"><b>1</b><span>空</span></button>
       <button class="tb tb-item" data-item="1" aria-label="喝道具2"><b>2</b><span>空</span></button>
-      <button class="tb tb-item tb-gear" data-gear="0" aria-label="主动装备1（Z）" style="display:none"><b>Z</b><span>—</span></button>
-      <button class="tb tb-item tb-gear" data-gear="1" aria-label="主动装备2（X）" style="display:none"><b>X</b><span>—</span></button>
-      <button class="tb tb-item tb-gear" data-gear="2" aria-label="主动装备3（C）" style="display:none"><b>C</b><span>—</span></button>
+    </div>
+    <!-- 主动装备键（Z / X / C）：有主动装备时才出现，独立一排放在道具键上方 -->
+    <div id="padGear" aria-label="主动装备">
+      <button class="tb tb-item tb-gear" data-gear="0" aria-label="主动装备1（Z）" style="display:none"><b>Z</b><span>就绪</span></button>
+      <button class="tb tb-item tb-gear" data-gear="1" aria-label="主动装备2（X）" style="display:none"><b>X</b><span>就绪</span></button>
+      <button class="tb tb-item tb-gear" data-gear="2" aria-label="主动装备3（C）" style="display:none"><b>C</b><span>就绪</span></button>
     </div>
   </div>
   <div id="rotateTip"><div class="rot-ico">📱</div><div class="rot-t">请把手机横过来玩</div><div class="rot-s">横屏后虚拟按键会自动出现</div></div>
@@ -4029,9 +4053,11 @@ if (show !== _padShow) {
         el.style.display = a ? '' : 'none';
         if (!a) continue;
         const st = rgGearActiveState(a.g.id);
-        el.classList.toggle('has', st.left > 0);
+        el.classList.toggle('g-on', st.left > 0);
+        el.classList.toggle('g-cd', st.left <= 0 && st.cd > 0);
+        el.classList.toggle('g-ready', st.left <= 0 && st.cd <= 0);
         const sp = el.querySelector('span');
-        if (sp) sp.textContent = st.left > 0 ? (Math.ceil(st.left * 10) / 10) + 's' : (st.cd > 0 ? Math.ceil(st.cd) + 's' : '就绪');
+        if (sp) sp.textContent = st.left > 0 ? (Math.ceil(st.left * 10) / 10) + 's' : (st.cd > 0 ? '冷 ' + Math.ceil(st.cd) + 's' : '就绪');
       }
     }
   }
@@ -12437,12 +12463,12 @@ function drawControlsModal(t) {
   ctx.stroke();
 
   const rows = TOUCH_UI ? [
-    ['移动 / 跳', '左下 ◀ ▶ 移动 · 右下「跳」跳跃（躲地面横扫）'],
+    ['移动 / 跳', '左下摇杆 ◀ ▶ 移动、上推跳跃 ·「跳」键跳跃（躲地面横扫）'],
     ['拳 / 闪', '「拳」四段逆天拳法 ·「闪」后撤步无敌帧（红光必躲）'],
     ['防 / 精防', '点按「防」精防踢飞或 3 倍弹反 · 按住 = “没办法”防御'],
     ['大招 · 莫名', '能量满 100 点「问」释放全屏问号雨（触发时停特写）'],
-    ['道具背包', '「拾」捡起入包 · 底部 1/2 喝扎啤回血 / 白酒回蓝'],
-    ['科罗娜 / 高粱', '满血扎啤→科罗娜 移速攻速×1.5 · 满蓝白酒→金门高粱 攻×1.5']
+    ['拾取 · 喝酒', '「拾」捡道具入包 · 底部 1/2 喝扎啤回血 / 白酒回蓝'],
+    ['装备 / 摊位', '主动装备点上方 Z/X/C 键 · 轮回各界面直接点按操作']
   ] : [
     ['A / D / W', '左右移动 · W / Space 跳跃（可躲地面横扫）'],
     ['J / L', 'J 四段逆天拳法 · L 后撤步无敌帧（红光只能这样躲）'],
@@ -12457,7 +12483,7 @@ function drawControlsModal(t) {
     text(r[0], bx.x + 104, ry + 1, 15.5, i === 2 || i === 5 ? RED_DARK : BLUE_DARK, 'center', '"Microsoft YaHei",sans-serif', '900', 'middle');
     text(r[1], bx.x + 188, ry + 1, 17, INK, 'left', '"KaiTi","Microsoft YaHei",serif', '700', 'middle');
   });
-  text('P / ESC 暂停 · F3 性能监控 · 清场后向右走到尽头进下一间教室', bx.x + bx.w / 2, bx.y + bx.h - 94, 15, INK_SOFT, 'center', '"KaiTi","Microsoft YaHei",serif', '700', 'middle');
+  text(TOUCH_UI ? '底部「暂停」暂停 · 清场后摇杆向右走到尽头 · 竖屏会自动暂停' : 'P / ESC 暂停 · F3 性能监控 · 清场后向右走到尽头进下一间教室', bx.x + bx.w / 2, bx.y + bx.h - 94, 15, INK_SOFT, 'center', TOUCH_UI ? '"Microsoft YaHei","PingFang SC",sans-serif' : '"KaiTi","Microsoft YaHei",serif', '700', 'middle');
 
   const ok = CONTROLS_MODAL_UI.okBtn;
   const hovOk = pointInRect(input.mouse, ok);
@@ -12622,6 +12648,7 @@ function drawTitleScene(t) {
   const _prof = ROG.prof || (ROG.prof = rgLoadProfile());
   const recTxt = '轮回点数 ' + (_prof.points | 0) + ' · 最佳 ' + (_prof.bestStars | 0) + '★';
   text(recTxt, cbtn.x + cbtn.w + 28, linkY, 15, INK_SOFT, 'left', '"Microsoft YaHei","PingFang SC",sans-serif', '700', 'middle');
+  if (TOUCH_UI) text('触屏模式 · 点按屏幕操作 · 战斗时左下摇杆 + 右侧按键', W / 2, 604, 14, INK_SOFT, 'center', '"Microsoft YaHei","PingFang SC",sans-serif', '700', 'middle');
 
   // 左上角极简性能开关
   drawPerfToggleButton(PERF_BTN_TITLE, !game.titleModal && pointInRect(input.mouse, PERF_BTN_TITLE), true);
@@ -15512,7 +15539,15 @@ try {
     RIGS.boss_laozhao = Object.assign({}, RIGS.boss, { scale: (RIGS.boss.scale || 1) * 1.1 });
   }
 } catch (e) { /* 2D 回退不影响 3D 角色 */ }
-function rgPushHit(x, y, w, h, fn, a, disabled) { ROG.hits.push({ x, y, w, h, fn, a, disabled: !!disabled }); }
+function rgPushHit(x, y, w, h, fn, a, disabled) {
+  // 触屏适配：小按钮加一圈隐形点击热区（左右/上下 4~8px 内扩，不越过相邻控件间隙，避免抢点击）
+  if (TOUCH_UI) {
+    const px = w < 50 ? 8 : 4;
+    const py = h < 40 ? 8 : (h < 48 ? 4 : 2);
+    x -= px; y -= py; w += px * 2; h += py * 2;
+  }
+  ROG.hits.push({ x, y, w, h, fn, a, disabled: !!disabled });
+}
 function rgHover(x, y, w, h) { return !!(input.mouse && input.mouse.x >= x && input.mouse.x <= x + w && input.mouse.y >= y && input.mouse.y <= y + h); }
 function rgBtn(x, y, w, h, label, fn, a, opt) {
   opt = opt || {};
