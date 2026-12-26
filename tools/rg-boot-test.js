@@ -1,5 +1,6 @@
-// v1.1 启动加载页验收（桌面 + 手机触屏）：node tools/rg-boot-test.js
-// 验证：新设备打开先显示加载页进度条（不直接进主菜单）→ 进度单调推进 → 100% 后自动跳转主菜单 → 主菜单可点
+// v1.5 启动加载页验收（桌面 + 手机触屏）：node tools/rg-boot-test.js
+// 验证：新设备打开先显示加载页进度条（不直接进主菜单）→ 进度单调推进 → 100% 后自动跳转主菜单 → 主菜单可点；
+//       并且 v1.5 起已彻底移除 3D：页面无 importmap / module / three.js，零外部网络请求，加载页只解码内联的 2D 精灵与背景
 const path = require('path');
 const fs = require('fs');
 const { chromium } = require('playwright-core');
@@ -16,42 +17,43 @@ async function runBootFlow(browser, opts) {
   const ctx = await browser.newContext(contextOpts || { viewport: { width: 1280, height: 720 } });
   const page = await ctx.newPage();
   const errors = [];
+  const netReqs = [];
+  page.on('request', r => { const u = r.url(); if (!/^(file:|data:|blob:)/.test(u)) netReqs.push(u.slice(0, 100)); });
   page.on('console', m => { if (m.type() === 'error') errors.push('console: ' + m.text()); });
   page.on('pageerror', e => errors.push('pageerror: ' + e.message + ' | ' + (e.stack || '').split('\n')[1]));
-  // 人为把 VRM 下载推迟 2.2s，保证加载页停留足够久，方便断言与截图
-  let delayed = false;
-  await page.route(/AvatarSample_C\.vrm/, async route => { if (!delayed) { delayed = true; await sleep(2200); } try { await route.continue(); } catch (e) { /* 页面可能已关闭 */ } });
   const t0 = Date.now();
   await page.goto(url, { waitUntil: 'commit' });
   await page.waitForFunction(() => window.__xkbz && window.__xkbz.bootInfo, null, { timeout: 30000 });
-  await sleep(500);
-  const early = await page.evaluate(() => ({ boot: window.__xkbz.bootInfo(), state: window.__xkbz.game.state, kk: !!window.KK3D }));
+  await sleep(450);
+  const early = await page.evaluate(() => ({
+    boot: window.__xkbz.bootInfo(), state: window.__xkbz.game.state,
+    kk3d: typeof window.KK3D, importmaps: document.querySelectorAll('script[type="importmap"]').length,
+    modules: document.querySelectorAll('script[type="module"]').length,
+    hasTitleBg: !!(window.BG_IMG && window.BG_IMG.title), hasRosterBg: !!(window.BG_IMG && window.BG_IMG.roster)
+  }));
   chk('[' + label + '] 打开后先停在加载页（未直接显示主菜单）', early.boot.ready === false && early.boot.prog < 1, early.boot);
+  chk('[' + label + '] 3D 已彻底移除（无 KK3D / importmap / module 脚本）', early.kk3d === 'undefined' && early.importmaps === 0 && early.modules === 0, { kk3d: early.kk3d, importmaps: early.importmaps, modules: early.modules });
+  chk('[' + label + '] 新背景已内联（BG_IMG.title / BG_IMG.roster）', early.hasTitleBg && early.hasRosterBg, { title: early.hasTitleBg, roster: early.hasRosterBg });
   // 加载中点击主按钮位置应无效（不打开轮回菜单）
   const btn = await page.evaluate(() => { const r = canvas.getBoundingClientRect(); const b = TITLE_UI.mainBtn; return { x: r.left + (b.x + b.w / 2) / 1280 * r.width, y: r.top + (b.y + b.h / 2) / 720 * r.height }; });
   await page.mouse.click(btn.x, btn.y);
-  await sleep(250);
+  await sleep(200);
   const afterClick = await page.evaluate(() => ({ modal: window.__xkbz.game.titleModal, ready: window.__xkbz.bootInfo().ready }));
   chk('[' + label + '] 加载期间点击标题按钮位置不生效', afterClick.modal === null && afterClick.ready === false, afterClick);
   await page.screenshot({ path: path.join(OUT, prefix + '-01-loading-early.png') });
 
-  let last = -1, mono = true, sawVrm = false, sawActors = false, capMid = false, cap100 = false, ready = false;
+  let last = -1, mono = true, capMid = false, cap100 = false, ready = false, sawSprites = false, sawDone = false;
   const samples = [];
-  const deadline = Date.now() + 90000;
+  const deadline = Date.now() + 60000;
   while (Date.now() < deadline) {
-    const s = await page.evaluate(() => {
-      if (!window.__xkbz || !window.__xkbz.bootInfo) return null;
-      const b = window.__xkbz.bootInfo(), k = window.KK3D;
-      return Object.assign(b, { kkPhase: k && k.boot ? k.boot.phase : '', loaded: k && k.boot ? k.boot.loaded : 0, total: k && k.boot ? k.boot.total : 0 });
-    });
-    if (!s) { await sleep(80); continue; }
+    const s = await page.evaluate(() => (window.__xkbz && window.__xkbz.bootInfo) ? window.__xkbz.bootInfo() : null);
+    if (!s) { await sleep(70); continue; }
     if (s.prog + 1e-6 < last) mono = false;
     last = s.prog;
-    samples.push({ t: +((Date.now() - t0) / 1000).toFixed(1), prog: s.prog, phase: s.phase, kkPhase: s.kkPhase });
-    if (s.kkPhase === 'download' || s.phase === 'vrm') sawVrm = true;
-    if (s.kkPhase === 'actors') sawActors = true;
-    // 等到进度条走过约一半（下载阶段）截图：这是新设备最常看到的画面
-    if (!capMid && s.prog >= 0.45 && s.prog < 0.95 && !s.ready) {
+    if (s.phase === 'sprites') sawSprites = true;
+    if (s.phase === 'done') sawDone = true;
+    samples.push({ t: +((Date.now() - t0) / 1000).toFixed(1), prog: +s.prog.toFixed(2), phase: s.phase });
+    if (!capMid && s.prog >= 0.35 && s.prog < 0.95 && !s.ready) {
       capMid = true;
       await page.screenshot({ path: path.join(OUT, prefix + '-02-loading-progress.png') });
     }
@@ -60,20 +62,20 @@ async function runBootFlow(browser, opts) {
       await page.screenshot({ path: path.join(OUT, prefix + '-03-loading-complete.png') });
     }
     if (s.ready) { ready = true; break; }
-    await sleep(90);
+    await sleep(70);
   }
   const loadSec = +((Date.now() - t0) / 1000).toFixed(1);
-  chk('[' + label + '] 加载完成后自动跳转主菜单', ready === true, { loadSec });
+  chk('[' + label + '] 加载完成后自动跳转主菜单', ready === true && loadSec < 12, { loadSec });
   await sleep(750); // 等主菜单淡出结束
   await page.screenshot({ path: path.join(OUT, prefix + '-04-title.png') });
   const post = await page.evaluate(() => ({
     boot: window.__xkbz.bootInfo(), state: window.__xkbz.game.state, modal: window.__xkbz.game.titleModal,
-    kk: window.KK3D ? { ready: window.KK3D.ready, vrmReady: window.KK3D.vrmReady, chibiReady: window.KK3D.chibiReady } : null
+    spr: !!(window.SPR && window.SPR.ready), kk3d: typeof window.KK3D
   }));
-  chk('[' + label + '] 主菜单只在 3D 模型加载完成后出现', post.boot.ready === true && post.boot.prog === 1 && post.state === 'title' && post.modal === null && !!post.kk && post.kk.ready === true && post.kk.vrmReady === true, post);
+  chk('[' + label + '] 精灵与背景解码完成后进入主菜单（且无 3D 对象）', post.boot.ready === true && post.boot.prog === 1 && post.state === 'title' && post.modal === null && post.spr === true && post.kk3d === 'undefined', post);
   chk('[' + label + '] 进度只增不减并到达 100%', mono && last === 1 && samples.length >= 3, { samples: samples.length, last, mono });
-  const phases = Array.from(new Set(samples.map(s => s.phase + ':' + s.kkPhase)));
-  chk('[' + label + '] 进度条经历真实阶段（下载 / 解析 / 装配）', sawVrm && sawActors && samples.some(s => s.phase === 'parse' || s.kkPhase === 'parse'), phases);
+  chk('[' + label + '] 进度条经历真实阶段（装配动作帧 → 完成）', (sawSprites || early.boot.phase === 'sprites') && sawDone, Array.from(new Set(samples.map(s => s.phase))));
+  chk('[' + label + '] 零外部网络请求（不再下载 three.js / VRM，纯离线秒开）', netReqs.length === 0, netReqs.slice(0, 5));
   chk('[' + label + '] 无 console / page 报错（忽略 favicon 404）', errors.filter(e => !/favicon/.test(e) && !/Failed to load resource.*404/.test(e)).length === 0, errors);
 
   // 主菜单可交互：点击「轮回校园」主按钮应打开难度选择
