@@ -82,6 +82,9 @@ function saveShot(id, url, prefix) { fs.writeFileSync(path.join(OUT, prefix + '-
   });
 
   async function runSeq(name, body, waitMs, shotTimes) {
+    // v1.6 修正：每段抓帧前清掉上一段留下的说台词气泡 / 酒 Buff / 时停特写 / 飘字 / 粒子，避免「白酒截图里出现扎啤台词或科罗娜」的串味
+    await ev(() => { const X = window.__xkbz, p = X.player; try { p.say = null; p.buffs.corona.t = 0; p.buffs.kaoliang.t = 0; X.game.cutin = null; X.game.flash = 0; X.game.shake = 0; popups.length = 0; effects.length = 0; } catch (e) {} });
+    await page.waitForTimeout(140);
     await ev(([b, st]) => { const T = window.__xkbz.test; window.__v16.start(st); (new Function('T', 'X', b))(T, window.__xkbz); }, [body, shotTimes]);
     await page.waitForTimeout(waitMs);
     const R = await ev(() => window.__v16.stop());
@@ -100,9 +103,13 @@ function saveShot(id, url, prefix) { fs.writeFileSync(path.join(OUT, prefix + '-
   await page.waitForTimeout(250);
 
   // ---------- 4) 白酒（baijiu） ----------
-  r = await runSeq('baijiu', "T.resetInv(); T.giveItem('baijiu'); T.useItem(0);", 2750, [150, 450, 800, 1150, 1400, 1650, 1900, 2100, 2350]);
+  // 白酒：把蓝压到非满（40）→ 只走普通回蓝，不触发「金门高粱」时停特写，动画抓帧完整；气泡应是「我从来都不喝酒」
+  r = await runSeq('baijiu', "T.resetInv(); X.player.energy = 40; T.giveItem('baijiu'); T.useItem(0);", 2750, [150, 450, 800, 1150, 1400, 1650, 1900, 2100, 2350]);
   st = r.R.samples.filter(s => s.st === 'item');
   check('白酒：item 状态期间精灵播 baijiu-* 帧（≥8 个不同帧）', st.length > 0 && isPrefix(st.map(s => s.key), 'baijiu-') && countDistinct(st.map(s => s.key), 'baijiu-') >= 8, { n: st.length, distinct: countDistinct(st.map(s => s.key), 'baijiu-'), first: r.keys.slice(0, 4), last: r.keys.slice(-3) });
+  // v1.6 修正：喝完白酒的台词必须是白酒自己的「我从来都不喝酒」，且不沾科罗娜 Buff（之前抓帧脚本串味暴露过这个问题）
+  const sayAfter = await ev(() => { const p = window.__xkbz.player; return { say: p.say ? { text: p.say.text, kind: p.say.kind } : null, corona: +p.buffs.corona.t.toFixed(2), kaoliang: +p.buffs.kaoliang.t.toFixed(2) }; });
+  check('白酒：喝完说「我从来都不喝酒」（不是扎啤/科罗娜），且无科罗娜 Buff', !!sayAfter.say && sayAfter.say.kind === 'baijiu' && sayAfter.say.text === '我从来都不喝酒' && sayAfter.corona === 0, sayAfter);
   await page.waitForTimeout(300);
 
   // ---------- 5) 后闪（按住反方向键 + 闪避：facing=+1 时按左） ----------

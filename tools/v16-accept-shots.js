@@ -102,10 +102,18 @@ const ONLY = process.argv[2] || 'all';
     const keys = []; R.samples.forEach(s => { if (keys[keys.length - 1] !== s.key) keys.push(s.key); });
     console.log('cap', name, 'shots', R.shots.length, 'keys', keys.join(' '));
   }
-  await cap('a-beer', "T.resetInv(); T.giveItem('beer'); T.useItem(0);", 1400, [90, 260, 430, 640, 880, 1100]);
+  // 清掉上一段喝酒留下的台词气泡 / 酒 Buff / 时停特写 / 飘字 / 粒子（否则扎啤的「科罗娜」会串到白酒截图里）
+  const cleanDrinkFx = () => ev(() => { const X = window.__xkbz, p = X.player; try { p.say = null; p.buffs.corona.t = 0; p.buffs.kaoliang.t = 0; X.game.cutin = null; X.game.flash = 0; X.game.shake = 0; popups.length = 0; effects.length = 0; } catch (e) {} });
+  // 扎啤：满血喝 → 科罗娜（「喝到科罗娜了！」+ 绿特写）
+  await cap('a-beer', "T.resetInv(); X.player.hp = X.player.maxHp; T.giveItem('beer'); T.useItem(0);", 1400, [90, 260, 430, 640, 880, 1100]);
+  await page.waitForTimeout(250);
+  await cleanDrinkFx();
+  // 白酒：先彻底清掉科罗娜残留，再设满蓝 → 应触发「金门高粱」（「我滴酒不沾。」特写 + 金门高粱 Buff），与科罗娜无关
+  await ev(() => { const p = window.__xkbz.player; p.energy = p.maxEnergy; });
+  await page.waitForTimeout(200);
+  await cap('a-baijiu', "T.resetInv(); T.giveItem('baijiu'); T.useItem(0);", 3300, [250, 600, 950, 1300, 1650, 1900, 2150, 2350, 2600, 2850, 3100]);
   await page.waitForTimeout(350);
-  await cap('a-baijiu', "T.resetInv(); T.giveItem('baijiu'); T.useItem(0);", 2750, [250, 600, 950, 1300, 1650, 1900, 2200]);
-  await page.waitForTimeout(350);
+  await cleanDrinkFx();
   await ev(() => { try { window.__xkbz.test.setPlayer({ x: 600 }); const p = window.__xkbz.player; p.facing = 1; } catch (e) {} });
   await page.waitForTimeout(350);
   await cap('a-back', "T.press('left'); setTimeout(() => { T.press('backstep'); }, 30); setTimeout(() => { T.release('left'); T.release('backstep'); }, 140);", 800, [55, 100, 150, 200, 250, 320, 420]);
