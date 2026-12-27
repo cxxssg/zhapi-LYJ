@@ -6517,6 +6517,8 @@ function updateEnemy(e, dt) {
     }
     return;
   }
+  // v1.7 五条旭「苍」：被吸入 / 浮空控制期间冻结行动与重力（位置由 GOJO_KIT.blue 每帧驱动）
+  if (e.blueHold) { e.moving = false; return; }
   // 破绽 / 硬直
   if (e.stagger > 0) {
     e.stagger -= dt;
@@ -11752,7 +11754,7 @@ function togglePerfMonitor(force) {
    —— 所有画面全部 Canvas 2D 代码绘制（与预览页 五条旭动作技能预览.html 同一套视觉语言）
    ===================================================================== */
 const GOJO_CAST_DUR = { blue: 1.042, red: 0.833, purple: 0.958 };
-const GOJO_CAST_CD = { blue: 4.5, red: 6.0, purple: 11.0 };
+const GOJO_CAST_CD = { blue: 9.0, red: 12.0, purple: 22.0 }; // v1.7：伤害翻倍、冷却同步翻倍
 let _gojoFxSeq = 0;
 function isGojoSelected() {
   try { const c = (typeof getSelectedChar === 'function') ? getSelectedChar() : null; return !!(c && c.id === 'gojo'); } catch (e) { return false; }
@@ -11991,22 +11993,45 @@ const GOJO_KIT = (function () {
     g.restore();
   }
 
-  /* ---------- ⑤ 苍 · 術式順転 ---------- */
+  /* ---------- ⑤ 苍 · 術式順転（v1.7：全图吸附 → 聚到五条旭身前 → 1 秒控制浮空） ---------- */
   function blue(px, floorY, dir) {
-    const cx = clamp(px + dir * 132, ARENA.left + 70, ARENA.right - 70), cy = floorY - 172;
-    const PULL = 0.62;
-    const f = { layer: 'bg', t: -0.05, dur: PULL + 1.45, cx: cx, cy: cy, hit: false, id: 'gojoBlue' + (++_gojoFxSeq),
+    const ox = clamp(px + (dir >= 0 ? 62 : -56), ARENA.left + 30, ARENA.right - 30), oy = floorY - 176; // 与「赫」同一原点
+    const cx = clamp(ox + dir * 88, ARENA.left + 44, ARENA.right - 44), cy = floorY - 176;                // 聚集点：五条旭身前（落在「赫」的命中框内）
+    const PULL = 0.62, HOLD = 1.0, LIFT = 96, LIFT_BOSS = 60, GAP = 52;
+    const f = { layer: 'bg', t: -0.05, dur: PULL + HOLD + 1.05, cx: cx, cy: cy, hit: false, released: false, done0: false, targets: [], id: 'gojoBlue' + (++_gojoFxSeq),
       step: function (dt) {
         if (f.t < 0) return;
         if (f.t < PULL) {
-          // 吸纳：非霸体敌人被奇点拖向中心
-          for (const e of enemies) {
-            if (e.dead || e.invincibleTimer > 0 || (e.attack && e.attack.red)) continue;
-            const dx = cx - e.x, dist = Math.abs(dx);
-            if (dist < 440 && dist > 14) {
-              const k = (e.isBoss ? 0.26 : 1) * clamp(dt * 3.0, 0, 0.5);
-              e.x = clamp(e.x + dx * k, ARENA.left + 34, ARENA.right - 34);
+          if (!f.done0) {
+            f.done0 = true;
+            // 全图所有可控制的敌人（红招霸体 / 无敌 / 转阶段过场除外）
+            const cand = [];
+            for (const e of enemies) {
+              if (e.dead || e.invincibleTimer > 0 || (e.attack && e.attack.red)) continue;
+              if (e.state === 'phase' || e.state === 'redflash') continue;
+              cand.push(e);
             }
+            cand.sort(function (a, b) { return a.x - b.x; });
+            for (let i = 0; i < cand.length; i++) {
+              const e = cand[i];
+              if (typeof cancelAttack === 'function') cancelAttack(e);
+              const gapW = e.isBoss ? GAP * 2.6 : GAP;
+              const off = cand.length > 1 ? (i - (cand.length - 1) / 2) * gapW : 0;
+              const hx = clamp(cx + off, ARENA.left + 36, ARENA.right - 36);
+              const hy = FLOOR_Y - (e.isBoss ? LIFT_BOSS : LIFT);
+              f.targets.push({ e: e, x0: e.x, y0: e.y, hx: hx, hy: hy });
+            }
+          }
+          // 吸纳：全图敌人被奇点拖向五条旭身前，同时被抬离地面
+          const k = clamp(f.t / PULL, 0, 1), ek = k * k * (3 - 2 * k);
+          for (let i = 0; i < f.targets.length; i++) {
+            const tg = f.targets[i], e = tg.e; if (e.dead) continue;
+            e.x = clamp(lp(tg.x0, tg.hx, ek), ARENA.left + 30, ARENA.right - 30);
+            e.y = lp(tg.y0, tg.hy, ek) - Math.sin(k * Math.PI) * 14;
+            e.vx = 0; e.vy = 0; e.hitstun = 0; e.spin = 0;
+            e.grounded = false; e.blueHold = true; e.state = 'staggered';
+            e.stagger = Math.max(e.stagger || 0, 0.12);
+            if (e.skillGuard) e.skillGuard = 0;
           }
         } else if (!f.hit) {
           f.hit = true;
@@ -12016,22 +12041,36 @@ const GOJO_KIT = (function () {
           audio.tone(140, 0.4, 'sine', 0.12, 60);
           K.debug.casts++;
           let anyHit = false;
-          for (const e of enemies) {
-            if (e.dead) continue;
-            const dx = e.x - cx;
-            if (Math.abs(dx) < 240) {
-              const kick = dx >= 0 ? 1 : -1;
-              const d2 = hitEnemy(e, 26, { fromPlayerAttack: true, attackIndex: 0, dir: kick, sourceX: cx, sourceY: cy + 40, attackId: f.id, launch: !e.isBoss, launchVy: 470, launchVx: 430, isUppercut: !e.isBoss });
-              if (d2 !== null) anyHit = true;
-            }
+          for (let i = 0; i < f.targets.length; i++) {
+            const tg = f.targets[i], e = tg.e; if (e.dead) continue;
+            e.x = tg.hx; e.y = tg.hy; e.blueHold = true; e.state = 'staggered'; e.stagger = Math.max(e.stagger || 0, HOLD); e.grounded = false; e.vx = 0; e.vy = 0; e.hitstun = 0;
+            const d2 = hitEnemy(e, 52, { fromPlayerAttack: true, attackIndex: 0, dir: dir, sourceX: cx, sourceY: cy + 40, attackId: f.id });
+            if (d2 !== null) anyHit = true;
+            // 坍缩后仍钉在身前浮空 1 秒（控制效果），方便接「赫」一炮全中
+            if (!e.dead) { e.x = tg.hx; e.y = tg.hy; e.blueHold = true; e.state = 'staggered'; e.stagger = Math.max(e.stagger || 0, HOLD); e.grounded = false; e.vx = 0; e.vy = 0; e.hitstun = 0; e.spin = 0; }
           }
           if (anyHit) K.debug.hits++;
           if (typeof spawnParticles === 'function') spawnParticles(cx, cy + 30, 26, { colors: ['#bfefff', '#2f7bff', '#ffffff', '#7fe9ff'], speed: [140, 580], angle: [0, Math.PI * 2], gravity: 150, size: [2, 5.5], life: [0.22, 0.6] });
           if (typeof addEffect === 'function') addEffect('impactFrame', { x: cx, y: cy, t: 0, dur: 0.1, tone: 'blue', big: true, seed: 31 });
+        } else if (f.t < PULL + HOLD) {
+          // 控制浮空：1 秒内所有目标都被锁在身前聚成一群（可被「赫」全覆盖命中）
+          const remain = PULL + HOLD - f.t;
+          for (let i = 0; i < f.targets.length; i++) {
+            const tg = f.targets[i], e = tg.e; if (e.dead) continue;
+            e.x = tg.hx; e.y = tg.hy; e.vx = 0; e.vy = 0; e.hitstun = 0; e.grounded = false;
+            e.blueHold = true; e.state = 'staggered'; e.stagger = Math.max(e.stagger || 0, remain);
+          }
+        } else if (!f.released) {
+          f.released = true;
+          for (let i = 0; i < f.targets.length; i++) {
+            const tg = f.targets[i], e = tg.e; if (e.dead) continue;
+            e.blueHold = false; e.stagger = 0; e.hitstun = 0; e.grounded = false; e.vy = 0; e.vx = 0; e.spin = 0;
+            e.state = 'idle'; e.cooldown = Math.max(e.cooldown || 0, 0.45);
+          }
         }
       },
       draw: function (g, o) {
-        const t = o.t; if (t < 0 || t > PULL + 0.34) return;
+        const t = o.t; if (t < 0 || t > PULL + HOLD) return;
         const ph = t < PULL ? t / PULL : 1;
         const core = t < PULL ? lp(9, 42, eo(ph)) + Math.sin(t * 30) * 3 : lp(66, 6, clamp((t - PULL) / 0.2, 0, 1));
         const fade = t < PULL ? 1 : clamp(1 - (t - PULL) / 0.26, 0, 1);
@@ -12043,10 +12082,10 @@ const GOJO_KIT = (function () {
           const a0 = t * 5.2 * (1 + ph) + arm * 1.5708;
           g.strokeStyle = rgba(arm % 2 ? COL.CYAN : COL.BLUE, 0.6 * fade); g.lineWidth = 3.4; g.lineCap = 'round';
           g.beginPath();
-          for (let s = 0; s <= 26; s++) {
-            const rr = 18 + s * (10 + ph * 3.4), an = a0 + s * 0.19;
+          for (let s2 = 0; s2 <= 26; s2++) {
+            const rr = 18 + s2 * (10 + ph * 3.4), an = a0 + s2 * 0.19;
             const qx = cx + Math.cos(an) * rr, qy = cy + Math.sin(an) * rr * 0.72;
-            if (s === 0) g.moveTo(qx, qy); else g.lineTo(qx, qy);
+            if (s2 === 0) g.moveTo(qx, qy); else g.lineTo(qx, qy);
           }
           g.stroke();
         }
@@ -12085,10 +12124,30 @@ const GOJO_KIT = (function () {
           ringAt(g, cx, cy, lp(16, 180, eo(bt)), 5 * (1 - bt) + 1, COL.CYAN, (1 - bt) * 0.9);
           ringAt(g, cx, cy, lp(8, 110, eo(bt)), 3 * (1 - bt) + 1, COL.PURPLE, (1 - bt) * 0.7);
         }
+        // v1.7：浮空控制阶段（PULL → PULL+HOLD）的持续力场：脚下法阵 + 环绕光圈 + 上浮光丝
+        if (t >= PULL && t < PULL + HOLD) {
+          const hk = (t - PULL) / HOLD, a = (1 - hk * hk) * 0.9, pulse = 0.74 + 0.26 * Math.sin(t * 14);
+          g.save(); g.globalCompositeOperation = 'lighter';
+          glow(g, cx, cy + 48, 240 * pulse, COL.BLUE, 0.22 * a);
+          glow(g, cx, cy + 48, 128, COL.CYAN, 0.26 * a);
+          ringAt(g, cx, cy + 48, 138 + Math.sin(t * 9) * 7, 4.2, COL.CYAN, 0.72 * a);
+          ringAt(g, cx, cy + 48, 90 + Math.sin(t * 9 + 1.3) * 6, 3.2, COL.WHITE, 0.58 * a);
+          ringAt(g, cx, cy + 48, 176 - Math.sin(t * 7) * 6, 2.6, COL.PURPLE, 0.46 * a);
+          ellRing(g, cx, floorY - 2, 156, 26, 3, COL.CYAN, 0.55 * a);
+          ellRing(g, cx, floorY - 2, 108, 18, 2.4, COL.BLUE, 0.5 * a);
+          for (let i = 0; i < 10; i++) {
+            const ux = cx + (hash1(i * 5.7) - 0.5) * 190;
+            const ft = (t * 1.6 + hash1(i * 2.3)) % 1;
+            const uy = lp(cy + 104, cy - 92, ft);
+            g.strokeStyle = rgba(COL.CYAN, 0.5 * (1 - ft) * a); g.lineWidth = 2.2; g.lineCap = 'round';
+            g.beginPath(); g.moveTo(ux, uy); g.lineTo(ux, uy - 26 - hash1(i * 9.1) * 22); g.stroke();
+          }
+          g.restore();
+        }
         g.restore();
       } };
     K.fx.push(f);
-    banner('蒼', '術式順転 — 蒼', '吸引 · 坍缩', COL.BLUE, 1.35);
+    banner('蒼', '術式順転 — 蒼', '全图吸引 · 浮空控制', COL.BLUE, 1.35);
     return { x: cx, y: cy };
   }
 
@@ -12110,7 +12169,7 @@ const GOJO_KIT = (function () {
             if (e.dead) continue;
             const dx = (e.x - ox) * dir;
             if (dx > -36 && dx < 350 && Math.abs((e.y - 84) - (oy + 62)) < 230) {
-              const dmg = hitEnemy(e, 30, { fromPlayerAttack: true, attackIndex: 0, dir: dir, sourceX: ox, sourceY: oy, attackId: f.id, launch: !e.isBoss, launchVy: 480, launchVx: 560, isUppercut: !e.isBoss });
+              const dmg = hitEnemy(e, 60, { fromPlayerAttack: true, attackIndex: 0, dir: dir, sourceX: ox, sourceY: oy, attackId: f.id, launch: !e.isBoss, launchVy: 480, launchVx: 560, isUppercut: !e.isBoss });
               if (dmg !== null) anyHit = true;
             }
           }
@@ -12173,8 +12232,10 @@ const GOJO_KIT = (function () {
 
   /* ---------- ⑦ 茈 · 虚式 ---------- */
   function purple(px, floorY, dir) {
-    const ox = clamp(px + dir * 130, ARENA.left + 56, ARENA.right - 56), oy = floorY - 186;
-    const bx = clamp(px + dir * 250, ARENA.left + 36, ARENA.right - 36), by = floorY - 190;
+    // v1.7：汇聚点 / 发射点都贴近本体（原来在身前 130 / 250 px，贴身敌人打不到）
+    const ox = clamp(px + dir * 62, ARENA.left + 30, ARENA.right - 30), oy = floorY - 186;
+    const bx = clamp(px + dir * 86, ARENA.left + 20, ARENA.right - 20), by = floorY - 190;
+    const hx = px; // 判定起点 = 五条旭本体（身前 -36px ~ 光束尽头全部命中）
     const TC = 0.20, TF = 0.33;
     const f = { layer: 'front', t: 0, dur: 2.75, ox: ox, oy: oy, bx: bx, by: by, dir: dir, fired: false, id: 'gojoPurple' + (++_gojoFxSeq),
       step: function (dt) {
@@ -12188,10 +12249,10 @@ const GOJO_KIT = (function () {
           let anyHit = false;
           for (const e of enemies) {
             if (e.dead) continue;
-            const dx = (e.x - bx) * dir;
+            const dx = (e.x - hx) * dir;
             const band = 168 + (e.isBoss ? 70 : 0);
-            if (dx > -30 && Math.abs((e.y - 84) - by) < band) {
-              const dmg = hitEnemy(e, 42, { fromPlayerAttack: true, attackIndex: 3, dir: dir, sourceX: bx, sourceY: by, attackId: f.id });
+            if (dx > -36 && Math.abs((e.y - 84) - by) < band) {
+              const dmg = hitEnemy(e, 84, { fromPlayerAttack: true, attackIndex: 3, dir: dir, sourceX: hx, sourceY: by, attackId: f.id });
               if (dmg !== null) {
                 anyHit = true;
                 if (!e.dead && !e.isBoss && e.hitstun != null) { e.hitstun = Math.max(e.hitstun, 0.42); e.hitstun = Math.max(e.hitstun, 0.42); }
@@ -12593,7 +12654,7 @@ function updateGojoDomain(dt) {
     audio.tone(220, 0.3, 'sine', 0.1, 110);
     for (const e of enemies) {
       if (e.dead) continue;
-      hitEnemy(e, 26, { fromUlt: true, attackIndex: 3, dir: (e.x >= p.x ? 1 : -1), sourceX: p.x, sourceY: p.y - 120, attackId: u.baseId + ':d1' });
+      hitEnemy(e, 52, { fromUlt: true, attackIndex: 3, dir: (e.x >= p.x ? 1 : -1), sourceX: p.x, sourceY: p.y - 120, attackId: u.baseId + ':d1' });
       if (!e.dead && e.stagger <= 0) enterStagger(e, 0.9);
     }
     addPopup(p.x + (p.x < W / 2 ? 60 : -60), p.y - 230, '无量空处!', '#5a2bd0', 30, '#f4eeff', 0.8);
@@ -12605,7 +12666,7 @@ function updateGojoDomain(dt) {
     audio.tone(70, 0.6, 'sawtooth', 0.18, 34);
     for (const e of enemies) {
       if (e.dead) continue;
-      hitEnemy(e, 44, { fromUlt: true, attackIndex: 3, dir: (e.x >= p.x ? 1 : -1), sourceX: p.x, sourceY: p.y - 120, attackId: u.baseId + ':d2' });
+      hitEnemy(e, 88, { fromUlt: true, attackIndex: 3, dir: (e.x >= p.x ? 1 : -1), sourceX: p.x, sourceY: p.y - 120, attackId: u.baseId + ':d2' });
     }
     addPopup(p.x, p.y - 204, '領域展開 · 無量空処!', '#3c1c8a', 32, '#f4eeff', 1.0);
   }
@@ -13298,7 +13359,7 @@ const RG_WEAPONS = [
     desc: '4 段 5/5/7/11 · 攻速 1.28 · 距离 +25% · 点刺×2/横扫千军/响鞭回能'
   },
   {
-    id: 'tri', name: '三角尺', slots: 2, combo: [8, 8, 10, 18], speed: 0.86, reach: 1.0, airReach: 1.05, unlockKey: 'w_tri',
+    id: 'tri', name: '三角尺', slots: 1, combo: [8, 8, 10, 18], speed: 0.86, reach: 1.0, airReach: 1.05, unlockKey: 'w_tri',
     // 三角尺专属模式：上段拍击 → 反手横削 → 回旋尺 → 高举三角贯日（宽重、第 4 段命中后 0.25 秒无敌）
     moves: [
       { name: '尺背拍击', reach: 0.96, h: 94, y: -130, adv: 2 },
@@ -13327,13 +13388,13 @@ const RG_GEAR = [
   { id: 'hongbi', name: '红笔', slots: 1, price: 60, ch: 1, tag: '弹反', part: 'fullpaper', desc: '每次精防成功 +2 金', eff: { goldPerParry: 2 } },
   { id: 'jiaocai', name: '教材', slots: 1, price: 60, ch: 1, tag: '连击', part: 'five3', desc: '最大生命 +10', eff: { maxHpAdd: 10 } },
   { id: 'xitice', name: '习题册', slots: 1, price: 60, ch: 1, tag: '大招', part: 'five3', desc: '大招 +1 发', eff: { ultVolleyAdd: 1 } },
-  { id: 'honglingjin', name: '红领巾', slots: 2, price: 70, ch: 1, tag: '大招', desc: '大招耗能 -10', eff: { ultCostReduce: 10 } },
-  { id: 'huxi', name: '护膝', slots: 2, price: 70, ch: 2, tag: '踢飞', desc: '踢飞伤害 +20%', eff: { kickDmgMul: 0.20 } },
-  { id: 'xiaojiuhu', name: '小酒壶', slots: 2, price: 80, ch: 2, tag: '酒气', desc: '酒 Buff 时长 +20%', eff: { buffDurMul: 0.20 } },
-  { id: 'huilixie', name: '回力鞋', slots: 2, price: 80, ch: 2, tag: '闪避', desc: '闪避冷却 -0.08 秒', eff: { backstepCdReduce: 0.08 } },
-  { id: 'huiyuanka', name: '小卖部会员卡', slots: 2, price: 90, ch: 2, tag: '经济', desc: '货架 +1（多 1 个货位）', eff: { shopSlotsAdd: 1 } },
-  { id: 'sandao', name: '三道杠', slots: 3, price: 110, ch: 2, tag: '大招', desc: '开局能量 +20，能量上限 +20', eff: { startEnergyAdd: 20, energyMaxAdd: 20 } },
-  { id: 'xueba', name: '学霸笔袋', slots: 3, price: 120, ch: 3, tag: '连击', desc: '每装备 1 件装备（含武器），拳法伤害 +4%', eff: { fistDmgMulPerGear: 0.04 } },
+  { id: 'honglingjin', name: '红领巾', slots: 1, price: 70, ch: 1, tag: '大招', desc: '大招耗能 -10', eff: { ultCostReduce: 10 } },
+  { id: 'huxi', name: '护膝', slots: 1, price: 70, ch: 2, tag: '踢飞', desc: '踢飞伤害 +20%', eff: { kickDmgMul: 0.20 } },
+  { id: 'xiaojiuhu', name: '小酒壶', slots: 1, price: 80, ch: 2, tag: '酒气', desc: '酒 Buff 时长 +20%', eff: { buffDurMul: 0.20 } },
+  { id: 'huilixie', name: '回力鞋', slots: 1, price: 80, ch: 2, tag: '闪避', desc: '闪避冷却 -0.08 秒', eff: { backstepCdReduce: 0.08 } },
+  { id: 'huiyuanka', name: '小卖部会员卡', slots: 1, price: 90, ch: 2, tag: '经济', desc: '货架 +1（多 1 个货位）', eff: { shopSlotsAdd: 1 } },
+  { id: 'sandao', name: '三道杠', slots: 1, price: 110, ch: 2, tag: '大招', desc: '开局能量 +20，能量上限 +20', eff: { startEnergyAdd: 20, energyMaxAdd: 20 } },
+  { id: 'xueba', name: '学霸笔袋', slots: 1, price: 120, ch: 3, tag: '连击', desc: '每装备 1 件装备（含武器），拳法伤害 +4%', eff: { fistDmgMulPerGear: 0.04 } },
   // 主动装备：按 Z / X / C 释放（装备栏从左到右第 1 / 2 / 3 件主动装备）
   { id: 'biek', name: '憋k憋', slots: 1, price: 80, ch: 1, tag: '生存',
     desc: '[Z] 6秒：红光/远程道具伤-90%\n受击不打断·每用-1秒最低1秒',
@@ -13341,8 +13402,8 @@ const RG_GEAR = [
     active: { dur: 6, minDur: 1, decay: 1, cd: 16, reduce: 0.9 }, eff: {} },
 ];
 const RG_RECIPES = [
-  { id: 'fullpaper', name: '《满分答卷》', slots: 3, parts: ['cuotiben', 'hongbi'], outline: 'huazhongdian', outlineName: '《划重点》', outlinePrice: 90, desc: '弹反伤害 +30%，精防成功回 6 能量', eff: { reflectDmgMul: 0.30, parryEnergyAdd: 6 }, tag: '弹反' },
-  { id: 'five3', name: '《五年中考三年模拟》', slots: 3, parts: ['jiaocai', 'xitice'], outline: 'kaodian', outlineName: '《考点精讲》', outlinePrice: 100, desc: '拳法伤害 +25%，每次清场 +10 金', eff: { fistDmgMul: 0.25, clearGoldAdd: 10 }, tag: '连击' },
+  { id: 'fullpaper', name: '《满分答卷》', slots: 1, parts: ['cuotiben', 'hongbi'], outline: 'huazhongdian', outlineName: '《划重点》', outlinePrice: 90, desc: '弹反伤害 +30%，精防成功回 6 能量', eff: { reflectDmgMul: 0.30, parryEnergyAdd: 6 }, tag: '弹反' },
+  { id: 'five3', name: '《五年中考三年模拟》', slots: 1, parts: ['jiaocai', 'xitice'], outline: 'kaodian', outlineName: '《考点精讲》', outlinePrice: 100, desc: '拳法伤害 +25%，每次清场 +10 金', eff: { fistDmgMul: 0.25, clearGoldAdd: 10 }, tag: '连击' },
 ];
 
 /* ---------- 小抄（镶入装备，不可移动；r = 白 蓝 金 紫金 错题；amp/addSlot 为通用款） ---------- */
@@ -13353,7 +13414,7 @@ const RG_CHEATS = [
   { id: 'c_back1', name: '闪避冷却 -0.04', r: 'common', price: 30, eff: { backstepCdReduce: 0.04 } },
   { id: 'c_drink1', name: '喝酒回血 +5', r: 'common', price: 30, eff: { drinkHealAdd: 5 } },
   { id: 'c_gold1', name: '命中 +1 金', r: 'common', price: 30, eff: { goldPerHit: 1 } },
-  { id: 'c_slot', name: '借你抄：小抄槽 +1', r: 'common', price: 30, addSlot: 1, onlyGear: true },
+  { id: 'c_slot', name: '借你抄：消耗品 · 对 1 件已装备的装备使用，使其小抄槽永久 +1（用后消失）', r: 'common', price: 30, addSlot: 1, consumable: true, onlyGear: true },
   { id: 'c_fist2', name: '拳法伤害 +2', r: 'rare', price: 60, eff: { fistDmgAdd: 2 } },
   { id: 'c_parry2', name: '精防窗口 +0.04', r: 'rare', price: 60, eff: { parryWindowAdd: 0.04 } },
   { id: 'c_energy2', name: '能量获取 +20%', r: 'rare', price: 60, eff: { energyGainMul: 0.20 } },
@@ -13525,12 +13586,13 @@ function rgRound() { return RG_ROUNDS[ROG.run ? ROG.run.round : 0]; }
 const RG_CHEAT_SLOTS_BASE = 3; // v1.6：每件装备（含合订本）基础 3 个小抄槽
 function rgGearSlots(g) {
   const d = rgGearDef(g.id); if (!d) return 0;
-  let n = RG_CHEAT_SLOTS_BASE;
-  // 「借你抄」只对 1 格的小装备 +1 槽（合订本 / 多格装备不生效）
-  if (g.kind !== 'book' && (d.slots || 1) === 1) for (const c of g.cheats) { const cd = rgCheat(c); if (cd && cd.addSlot) n += cd.addSlot; }
+  // v1.7：「借你抄」改为消耗品——使用后 g.slotAdd 永久 +1（每件装备基础 3 槽）
+  let n = RG_CHEAT_SLOTS_BASE + (g.slotAdd || 0);
+  // 兼容旧存档：早期版本镶在装备里的「借你抄」仍按 +1 槽计算
+  for (const c of g.cheats) { const cd = rgCheat(c); if (cd && cd.addSlot) n += cd.addSlot; }
   return n;
 }
-function rgGearSlotCost(g) { if (!g || g.kind === 'book') return 1; const d = rgGearDef(g.id); return (d && d.slots) || 1; }
+function rgGearSlotCost(g) { return 1; } // v1.7：所有装备（含合订本）统一只占 1 格
 function rgGearName(g) { const d = rgGearDef(g.id); return d ? d.name : '???'; }
 function rgGearPrice(g) { const d = rgGearDef(g.id); return (d && d.price) || (g && g.kind === 'book' ? 150 : 30); }
 function rgGearTag(g) { const d = rgGearDef(g.id); return d ? (d.tag || '') : ''; }
@@ -14511,7 +14573,7 @@ function rgRollGear(run, ch, rng, filled) {
     const def0 = rgGearDef(item.id);
     const att = [], filled2 = filled.slice();
     for (let k = 0; k < nAtt; k++) {
-      const c = rgRollCheat(run, ch, rng, filled2, true, !!(def0 && (def0.slots || 1) > 1));
+      const c = rgRollCheat(run, ch, rng, filled2, true, true); // v1.7：附赠小抄永远不含消耗品「借你抄」
       if (!c) break;
       att.push(c.id); filled2.push(c);
     }
@@ -14525,7 +14587,7 @@ function rgRollCheat(run, ch, rng, filled, noWrong, noSlot) {
     const r = rgRollRarity(run, ch, S, rng);
     if (noWrong && r === 'wrong') continue; // 装备附赠的小抄不会带错题
     let cand = RG_CHEATS.filter(c => c.r === r);
-    if (noSlot) cand = cand.filter(c => !c.addSlot); // 多格装备不附赠「借你抄」
+    if (noSlot) cand = cand.filter(c => !c.addSlot && !c.consumable); // 附赠小抄不含「借你抄」
     if (r === 'finale' && ch < 2) cand = [];
     cand = cand.filter(c => !filled.some(f => f && f.kind === 'cheat' && f.id === c.id));
     cand = cand.filter(c => !(c.unique && rgCheatOwnedCount(run, c.id) > 0));
@@ -14659,7 +14721,7 @@ function rgBuySlot(idx) {
     if (s.attached && s.attached.length) { ng2.cheats = s.attached.slice(0, rgGearSlots(ng2)); s.attached = []; }
     run.gear.push(ng2); ok = true;
   } else if (s.kind === 'cheat') {
-    rgBagPutSelect(run, s.id); ok = true; rgToast('小抄已放进书包并选中：点左侧装备的「镶入」或「替换」', INK);
+    rgBagPutSelect(run, s.id); ok = true; { const _cd = rgCheat(s.id); rgToast(_cd && _cd.consumable ? '消耗型小抄已放进书包并选中：点左侧装备的「使用」' : '小抄已放进书包并选中：点左侧装备的「镶入」或「替换」', INK); }
   } else if (s.kind === 'outline') {
     if (!run.outlines.includes(s.id)) run.outlines.push(s.id); ok = true;
   } else if (s.kind === 'supply') {
@@ -14700,10 +14762,19 @@ function rgBagPutSelect(run, id) {
 }
 function rgCheatSocketBlock(g, cd) {
   // 返回不能镶入的原因（null = 可以）；镶入与替换共用
-  const def = rgGearDef(g.id);
-  if (g.kind === 'book' && (cd.onlyGear || cd.addSlot)) return '合订本不能再加槽';
-  if (cd.addSlot && def && (def.slots || 1) > 1) return '「借你抄」只能镶在 1 格的小装备上';
+  if (cd && cd.consumable) return '「借你抄」是消耗品：先在书包里选中它，再点装备上的「使用」';
   return null;
+}
+function rgUseSlotCheat(uid) {
+  // v1.7：「借你抄」= 消耗型小抄，对指定装备使用后消耗消失，该装备小抄槽永久 +1
+  const run = ROG.run;
+  const ci = ROG.selCheat; if (ci < 0 || ci >= run.bag.length) { audio.deny(); rgToast('先在书包里点选 1 张「借你抄」', INK); return; }
+  const g = run.gear.find(x => x.uid === uid); if (!g) return;
+  const cd = rgCheat(run.bag[ci]); if (!cd || !cd.consumable) { audio.deny(); return; }
+  run.bag.splice(ci, 1);                 // 消耗掉：从书包里消失
+  g.slotAdd = (g.slotAdd || 0) + 1;      // 目标装备小抄槽永久 +1
+  ROG.selCheat = -1; rgApplyStats(); rgSaveRun(); audio.select(); audio.tone(700, 0.07, 'triangle', 0.06, 920);
+  rgToast('「借你抄」已消耗：《' + rgGearName(g).replace(/[《》]/g, '') + '》小抄槽 +1（现在 ' + rgGearSlots(g) + ' 槽）', INK);
 }
 function rgSocketCheat(uid) {
   const run = ROG.run;
@@ -14716,10 +14787,10 @@ function rgSocketCheat(uid) {
   g.cheats.push(cd.id);
   run.bag.splice(ci, 1);
   ROG.selCheat = -1; rgApplyStats(); rgSaveRun(); audio.select(); audio.tone(700, 0.07, 'triangle', 0.06, 920);
-  rgToast('镶入成功（镶满后买到新小抄可用「替换」换下）', INK);
+  rgToast('镶入成功（槽满后用新小抄「替换」，被换下的旧小抄会消失）', INK);
 }
 function rgDoReplaceCheat(uid, idx, bi) {
-  // v1.6：把书包第 bi 张新小抄换进装备的第 idx 个槽，被换下的旧小抄回到书包原位
+  // v1.7：把书包第 bi 张新小抄换进装备的第 idx 个槽；被换下的旧小抄直接消失（不再回书包）
   const run = ROG.run; if (!run) return false;
   const g = run.gear.find(x => x.uid === uid); if (!g) return false;
   if (bi < 0 || bi >= run.bag.length) return false;
@@ -14727,11 +14798,11 @@ function rgDoReplaceCheat(uid, idx, bi) {
   const oldId = g.cheats[idx], newId = run.bag[bi];
   const cd = rgCheat(newId); if (!cd) return false;
   const blk = rgCheatSocketBlock(g, cd); if (blk) { audio.deny(); rgToast(blk, RED); return false; }
-  g.cheats[idx] = newId; run.bag[bi] = oldId;
+  g.cheats[idx] = newId; run.bag.splice(bi, 1);   // 新小抄离开书包；旧小抄直接销毁
   ROG.selCheat = -1; ROG.modal = null;
   rgApplyStats(); rgSaveRun(); audio.select(); audio.tone(720, 0.07, 'triangle', 0.06, 940);
   const oldCd = rgCheat(oldId);
-  rgToast('已换上「' + cd.name.split('：')[0] + '」' + (oldCd ? '，换下的「' + oldCd.name.split('：')[0] + '」回到书包' : ''), INK);
+  rgToast('已换上「' + cd.name.split('：')[0] + '」' + (oldCd ? '，被换下的「' + oldCd.name.split('：')[0] + '」已消失' : ''), INK);
   return true;
 }
 function rgOpenReplacePick(uid) {
@@ -14745,10 +14816,10 @@ function rgOpenReplacePick(uid) {
   const gname = rgGearName(g).replace(/[《》]/g, '');
   const items = g.cheats.map((c, i) => {
     const old = rgCheat(c);
-    return { label: '换下「' + (old ? old.name.split('：')[0] : c) + '」 → 装上「' + nw.name.split('：')[0] + '」', cheat: c, newCheat: newId, cmd: () => { rgDoReplaceCheat(uid, i, bi); } };
+    return { label: '换掉「' + (old ? old.name.split('：')[0] : c) + '」（直接消失） → 装上「' + nw.name.split('：')[0] + '」', cheat: c, newCheat: newId, cmd: () => { rgDoReplaceCheat(uid, i, bi); } };
   });
   items.push({ label: '算了，不换（保留原样）', cmd: () => { ROG.modal = null; audio.select(); } });
-  ROG.modal = { title: '替换哪张小抄？', sub: '《' + gname + '》已镶 ' + g.cheats.length + ' 张 · 选 1 张换下（换下的回到书包）', items, pick: true, npc: null, replaceOf: gname };
+  ROG.modal = { title: '替换哪张小抄？', sub: '《' + gname + '》已镶 ' + g.cheats.length + ' 张 · 选 1 张换掉（被换下的直接消失、不回书包）', items, pick: true, npc: null, replaceOf: gname };
 }
 function rgRefreshShop() {
   const run = ROG.run, shop = ROG.shop; if (!shop) return;
@@ -15195,6 +15266,7 @@ function rgAct(fn, a) {
     case 'slot_lock': rgToggleLock(a); break;
     case 'sell': rgAskSell(a); break;
     case 'socket': rgSocketCheat(a); break;
+    case 'useslot': rgUseSlotCheat(a); break;
     case 'replace_pick': rgOpenReplacePick(a); break;
     case 'sel_cheat': ROG.selCheat = (ROG.selCheat === a ? -1 : a); audio.select(); break;
     case 'refresh': rgRefreshShop(); break;
@@ -16011,7 +16083,7 @@ function rgCheatKind(cd) {
   if (id === 'c_kickboom3') return 'kickboom';
   if (id === 'c_parryenergy5') return 'parryenergy';
   if (id === 'c_combo2') return 'combo';
-  if (e.addSlot != null) return 'slot';
+  if (cd.addSlot != null || cd.consumable) return 'slot';
   if (e.fistDmgAdd != null || e.fistDmgMul != null) return 'fist';
   if (e.parryWindowAdd != null && e.parryHeal != null) return 'shieldheart';
   if (e.parryWindowAdd != null || e.parryHitstopAdd != null) return 'parry';
@@ -16258,7 +16330,9 @@ function drawRogueShop(t) {
   // 装备区（3 格，武器不计入）
   const usedSlots = rgSlotsUsed(run);
   const selShort = (ROG.selCheat >= 0 && run.bag[ROG.selCheat]) ? rgCheatShort(run.bag[ROG.selCheat]) : null;
+  const selCd0 = (ROG.selCheat >= 0 && run.bag[ROG.selCheat]) ? rgCheat(run.bag[ROG.selCheat]) : null;
   if (ROG.sellConfirm) rgSecTitle('装备（已用 ' + usedSlots + ' / 3 格）', 30, 180, 15.5, '再点一次「再点确认」才会卖出', RED, 430);
+  else if (selCd0 && selCd0.consumable) rgSecTitle('装备（已用 ' + usedSlots + ' / 3 格）', 30, 180, 15.5, '已选「借你抄」→ 点「使用」', '#2e8c57', 430);
   else if (selShort) rgSecTitle('装备（已用 ' + usedSlots + ' / 3 格）', 30, 180, 15.5, '已选小抄 → 点装备「镶入 / 替换」', '#2e8c57', 430);
   else rgSecTitle('装备（已用 ' + usedSlots + ' / 3 格）', 30, 180, 15.5, '点书包小抄 → 点「镶入 / 替换」', RG_UI.inkSoft, 430);
   let curY = 186;
@@ -16294,7 +16368,9 @@ function drawRogueShop(t) {
     }
     const sellP = Math.max(5, Math.round(rgGearPrice(g) * 0.25 * (1 + 0.1 * (shop.ch - 1))));
     rgBtn(x + w - 92, y + 6, 84, 27, ROG.sellConfirm === g.uid ? '再点确认' : '出售 +' + sellP, 'sell', g.uid, { size: 13.5, r: 7 });
-    if (selCd && !rgCheatSocketBlock(g, selCd)) {
+    if (selCd && selCd.consumable) {
+      rgBtn(x + w - 92, y + 46, 84, 28, '使用', 'useslot', g.uid, { size: 14.5, r: 7, fill: '#bfe3c8' });
+    } else if (selCd && !rgCheatSocketBlock(g, selCd)) {
       if (g.cheats.length < slots) rgBtn(x + w - 92, y + 46, 84, 28, '镶入', 'socket', g.uid, { size: 14.5, r: 7, fill: '#bfe3c8' });
       else rgBtn(x + w - 92, y + 46, 84, 28, '替换', 'replace_pick', g.uid, { size: 14.5, r: 7, fill: '#ffd98a' });
     }
@@ -16385,7 +16461,7 @@ function drawRogueShop(t) {
     const def = isGear ? rgGearDef(s.id) : null, cd = isCheat ? rgCheat(s.id) : null, ol = s.kind === 'outline' ? RG_OUTLINES[s.id] : null;
     let title = '', sub = '', desc = '', rarCol = INK;
     if (isGear) {
-      title = def.name + ' [占' + (def.slots || 1) + '格]';
+      title = def.name;
       if (def.active) {
         const ownedAct = rgActiveSlots().length;
         const slotTip = TOUCH_UI ? (ownedAct < 3 ? '可装备（左侧点按）' : '主动槽已满') : (ownedAct < 3 ? ('键 ' + RG_ACTIVE_KEYS[ownedAct]) : '无空键位');
@@ -16394,7 +16470,7 @@ function drawRogueShop(t) {
       desc = def.desc;
       if (!s.sold && rgHover(x, y, w, h)) gearTip = { def, x, y, w };
     }
-    else if (isCheat) { const rar = RG_RARITY[cd.r] || RG_RARITY.common; title = cd.name.split('：')[0]; sub = '小抄 · ' + rar.name + (cd.r === 'wrong' ? '（有副作用）' : ''); desc = cd.name.includes('：') ? cd.name.split('：').slice(1).join('：') : (cd.eff ? rgEffText(cd.eff) : ''); rarCol = rar.color; }
+    else if (isCheat) { const rar = RG_RARITY[cd.r] || RG_RARITY.common; title = cd.name.split('：')[0]; sub = (cd.consumable ? '消耗型小抄 · ' : '小抄 · ') + rar.name + (cd.r === 'wrong' ? '（有副作用）' : ''); desc = cd.name.includes('：') ? cd.name.split('：').slice(1).join('：') : (cd.eff ? rgEffText(cd.eff) : ''); rarCol = rar.color; }
     else if (ol) { title = ol.name; sub = '复习提纲 · 合成合订本用'; desc = '配合两件指定配件，在下方「合成台」做成合订本'; }
     else if (s.kind === 'supply') { title = s.id === 'beer' ? '扎啤（回血）' : '白酒（回蓝）'; sub = '补给 · 放进战斗背包'; desc = s.id === 'beer' ? '回 30 血；满血喝→科罗娜 14 秒：移速攻速 ×1.5、闪更远' : '回 35 蓝；满蓝喝→金门高粱 14 秒：攻/问号 ×1.5 耗能减半'; }
     inkRoundRect(x + 2, y + 3, w, h, 11, 'rgba(38,34,31,.10)', null);
@@ -16464,7 +16540,7 @@ function drawRogueShop(t) {
     text('这一节没有摆摊的 —— 专心逛小卖部，下一节再来看看', RX + (RW - 2) / 2, curBY + 18, 13, '#9a9488', 'center', RG_FONT_UI, '600', 'middle');
   }
   if (run.outlines.length) text('已持有提纲：' + run.outlines.map(o => (RG_OUTLINES[o] || {}).name || o).join(' '), RX, 676, 13, '#7a3fb0', 'left', RG_FONT_UI, '800');
-  text(rgFitUnits('提示：装备基础 3 个小抄槽；槽满后买到新小抄点「替换」选 1 张换下（换下的回书包）；商店装备有几率附赠 0~3 张小抄。', 58), RX, 696, 12.5, INK_SOFT, 'left', RG_FONT_UI, '600');
+  text(rgFitUnits('提示：每件装备均占 1 格（最多 3 件）；装备基础 3 个小抄槽；「借你抄」是消耗品，对装备「使用」后永久 +1 槽；槽满后点「替换」，被换下的旧小抄直接消失；商店装备有几率附赠 0~3 张小抄。', 58), RX, 696, 12.5, INK_SOFT, 'left', RG_FONT_UI, '600');
 
   drawRogueModal(t);
 }
