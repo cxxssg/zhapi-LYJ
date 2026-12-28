@@ -17110,7 +17110,7 @@ window.RG3_V311_META = {"chest":{"n":23,"per":0.04,"fw":300,"fh":194,"bodyW":139
       deco: [[170, 52, 'locker'], [760, 50, 'plant'], [980, 48, 'locker'], [1900, 52, 'plant'], [2120, 54, 'locker']],
       spawns: [[60, 200], [60, 600], [2240, 200], [2240, 600], [1150, 135], [1150, 620], [560, 620], [1960, 135]],
       seq: null, cap: 5, meleeTok: 3, rangeTok: 2,
-      boss: { xw: 1560, zw: 480, hp: 520 }
+      boss: { xw: 1560, zw: 480, hp: 2000 }
     }
   ];
 
@@ -17392,7 +17392,7 @@ window.RG3_V311_META = {"chest":{"n":23,"per":0.04,"fw":300,"fh":194,"bodyW":139
     labai: { actor: 'labai', name: '喇叭委员', hp: 30, speedX: 76, speedZ: 56, bx: 19, bz: 14, scale: CHAR_SCALE * 0.96, dmg: 7, range: 250, zReach: 26, windup: 0.5, active: 0.1, recover: 0.5, cd: 2.1,
       ranged: true, prefMin: 210, prefMax: 330, projSpeed: 330,
       red: { kind: 'beam', windup: 1.0, dmg: 15, len: 380, w: 13 } },
-    boss: { actor: 'boss', name: '铁头老师', hp: 520, speedX: 86, speedZ: 64, bx: 36, bz: 26, scale: BOSS_SCALE, dmg: 14, range: 112, zReach: 42, windup: 0.55, active: 0.2, recover: 0.7, cd: 1.4, heavy: true, boss: true }
+    boss: { actor: 'boss', name: '铁头老师', hp: 2000, speedX: 86, speedZ: 64, bx: 36, bz: 26, scale: BOSS_SCALE, dmg: 14, range: 112, zReach: 42, windup: 0.55, active: 0.2, recover: 0.7, cd: 1.4, heavy: true, boss: true }
   };
   const ELITE_MUL = { hp: 5.2, dmg: 1.5, scale: 1.42, speed: 1.1 };
 
@@ -17426,7 +17426,7 @@ window.RG3_V311_META = {"chest":{"n":23,"per":0.04,"fw":300,"fh":194,"bodyW":139
     G.lootChests = [];                                      // v3.17（P0-3）：战利品宝箱随关卡清空
     G.boss = null; G.domainT = 0; G.domainDur = 0; G.combo = 0; G.comboT = 0; G.hitstop = 0; G.slowmoT = 0; G.flash = 0; G.parryT = 0; G.blockT = 0; G.blk = null;
     G.relicChest = null; G.relicGate = false; G.relicPick = null;
-    G.cleared = false; G.clearT = 0; G.portal = null; G.shopNpc = null; G.shopTalked = false; G.shop = null; G.bagOpen = false; G.bagTab = 'bag'; G.tipPin = null; G.toast = null;
+    G.cleared = false; G.clearT = 0; G.portal = null; G.shopNpc = null; G.shopTalked = false; G.shop = null; G.shopMemo = null; G.bagOpen = false; G.bagTab = 'bag'; G.eraserPick = false; G.tipPin = null; G.toast = null;
     const D = G.director;
     D.maxAlive = st.cap; D.meleeTok = st.meleeTok; D.rangeTok = st.rangeTok; D.spawnCD = 1.2; D.queue = st.seq ? st.seq.slice() : [];
     D.total = st.seq ? st.seq.length : 1; D.killed = 0; D.addT = st.boss ? 7 : 0; D.eliteAdd = false;
@@ -17499,7 +17499,7 @@ window.RG3_V311_META = {"chest":{"n":23,"per":0.04,"fw":300,"fh":194,"bodyW":139
   // 清场：不再自动切图。原地继续可动，关底刷新「小卖部老板娘」+「传送点」，对话过老板才能进传送点
   function onStageCleared() {
     if (G.cleared) return;
-    G.cleared = true; G.clearT = 0; G.shopTalked = false; G.shop = null; G.tipPin = null;
+    G.cleared = true; G.clearT = 0; G.shopTalked = false; G.shop = null; G.shopMemo = null; G.tipPin = null;
     if (G.map.boss) {   // Boss 倒下后残余小怪一并收场
       for (const e of G.enemies) if (!e.dead && !e.cfg.boss) killEnemy(e, {});
       G.director.queue.length = 0; G.spawnMarks.length = 0;
@@ -22451,6 +22451,8 @@ function drawCraftTab(px, py, pw, ph, cy0, m) {
     else bl = '合成费不足 · 还差 ' + (chk.fee - (p.gold || 0)) + ' 金';
     inkBtn(UI.craftBtn, bl, inRect(m, UI.craftBtn), chk.ok ? LT.green : '#c9b18a', !chk.ok);
   }
+  // v3.29：背包小抄行的右侧短说明 —— 去掉括注（如「（邪异强化 · 已洗掉代价）」），避免长名（已洗版 +2 字）与右对齐文字叠字
+  function mlBagTip(S) { if (S && S.eraser) return '消耗品 · 右侧「使用」选目标'; return String((S && S.lines && S.lines[0]) || '').replace(/（[^）]*）/g, ''); }
   function drawBag() {
     const p = G.p; if (!p || !G.bagOpen) return;
     const m = IN.mouse || { x: -1, y: -1 }, t = G.bagT || 0;
@@ -22480,12 +22482,16 @@ function drawCraftTab(px, py, pw, ph, cy0, m) {
     inkBtn(UI.bagClose, '关闭 (B)', inRect(m, UI.bagClose), LT.accent);
     ctx.strokeStyle = '#e6d3ae'; ctx.lineWidth = 1.4; ctx.beginPath(); ctx.moveTo(px + 20, py + 64); ctx.lineTo(px + pw - 20, py + 64); ctx.stroke();
     if (onCraft) {   // 合成台页签：清掉背包页签的点击热区，改画配方列表 + 合成树
-      UI.bagEqSlots = []; UI.bagEquipRows = []; UI.bagScrollRows = []; UI.bagAttachedRows = []; UI.bagUnequip = null;
+      UI.bagEqSlots = []; UI.bagEquipRows = []; UI.bagScrollRows = []; UI.bagAttachedRows = []; UI.bagUnequip = null; UI.bagEraserBtn = null; G.eraserPick = false;
       drawCraftTab(px, py, pw, ph, cy0, m);
       if (G.toast) drawToastLine(G.toast.text, G.toast.col, px + pw / 2, py + ph - 26);
       ctx.restore();
       return;
     }
+    // v3.29：橡皮擦手动使用（背包消耗品栏点「使用」→ 选择一张带代价的邪异小抄）
+    const erN = (p.scrolls || []).filter(s => s === 'c_eraser').length;
+    const evilN = (ML.evilScrollTargets && p) ? ML.evilScrollTargets(p).length : 0;
+    const erPick = !!G.eraserPick;
 
     // ===== 左列：6 格装备栏 =====
     const ax = px + 26, aw = 478, cw = 150, ch = 128, sel = clamp(G.bagSel | 0, 0, 5);
@@ -22572,40 +22578,47 @@ function drawCraftTab(px, py, pw, ph, cy0, m) {
 
     // ===== 中列：小抄背包 / 选中装备的小抄槽 =====
     const bx0 = ax + aw + 20, bw = 276;
-    ctx.font = '900 15px "Microsoft YaHei",sans-serif'; ctx.fillStyle = LT.head;
-    ctx.fillText('小抄背包（' + p.scrolls.length + ' 张）· 点一张装到选中装备', bx0, cy0);
+    ctx.font = (erPick ? '900 13px' : '900 15px') + ' "Microsoft YaHei",sans-serif'; ctx.fillStyle = LT.head;
+    ctx.fillStyle = erPick ? '#c0392b' : LT.head;
+    ctx.fillText(erPick ? '橡皮擦：点红边邪异小抄洗代价（点别处取消）' : ('小抄背包（' + p.scrolls.length + ' 张）· 点一张装到选中装备'), bx0, cy0);
+    ctx.fillStyle = LT.head;
     UI.bagScrollRows = [];
     if (!p.scrolls.length) { ctx.font = '600 12.5px "Microsoft YaHei",sans-serif'; ctx.fillStyle = '#b4a58a'; ctx.fillText('（空）小卖部可买 · 精英 / Boss 也会掉', bx0 + 4, cy0 + 28); }
     for (let k = 0; k < Math.min(8, p.scrolls.length); k++) {
-      const S = SCROLLS[p.scrolls[k]]; if (!S) continue;
+      const sidS = p.scrolls[k], S = SCROLLS[sidS]; if (!S) continue;
       const r = { x: bx0, y: cy0 + 16 + k * 38, w: bw, h: 34 }; UI.bagScrollRows.push(r);
-      const col = qcol(S.q), hot = inRect(m, r);
+      const col = qcol(S.q), hot = inRect(m, r), evilT = !!(S.evil && S.cost && SCROLLS[sidS + '_c']);
+      if (erPick && !evilT) ctx.globalAlpha = 0.42;
       ctx.fillStyle = hot ? LT.cardHover : '#ffffff'; rr(r.x, r.y, r.w, r.h, 9); ctx.fill();
-      ctx.strokeStyle = hot ? '#d98a1c' : '#e6d6b8'; ctx.lineWidth = hot ? 2 : 1.3; ctx.stroke();
+      if (erPick && evilT) { ctx.fillStyle = 'rgba(217,72,58,0.13)'; rr(r.x, r.y, r.w, r.h, 9); ctx.fill(); }
+      ctx.strokeStyle = erPick && evilT ? '#d9483a' : (hot ? '#d98a1c' : '#e6d6b8'); ctx.lineWidth = erPick && evilT ? 2.6 : (hot ? 2 : 1.3); ctx.stroke();
       ctx.fillStyle = col; rr(r.x + 4, r.y + 5, 4, r.h - 10, 2); ctx.fill();
       ctx.font = '800 13px "Microsoft YaHei",sans-serif'; ctx.fillStyle = '#3f2f1e'; ctx.fillText(S.name, r.x + 16, r.y + 17);
-      ctx.textAlign = 'right'; ctx.font = '700 11.5px "Microsoft YaHei",sans-serif'; ctx.fillStyle = '#b4661c'; ctx.fillText(S.lines[0], r.x + r.w - 8, r.y + 17);
-      ctx.textAlign = 'left';
+      ctx.textAlign = 'right'; ctx.font = '700 11.5px "Microsoft YaHei",sans-serif'; ctx.fillStyle = erPick && evilT ? '#c0392b' : '#b4661c';
+      ctx.fillText(erPick && evilT ? '点它擦掉代价' : mlBagTip(S), r.x + r.w - 8, r.y + 17);
+      ctx.textAlign = 'left'; ctx.globalAlpha = 1;
     }
     if (p.scrolls.length > 8) { ctx.font = '600 12px "Microsoft YaHei",sans-serif'; ctx.fillStyle = '#a08a6b'; ctx.fillText('…还有 ' + (p.scrolls.length - 8) + ' 张', bx0 + 4, cy0 + 16 + 8 * 38 + 8); }
     const ay = cy0 + 342, ES2 = p.equip[sel] ? EQUIPS[p.equip[sel].id] : null;
     ctx.font = '900 15px "Microsoft YaHei",sans-serif'; ctx.fillStyle = LT.head;
-    ctx.fillText('「' + (ES2 ? ES2.name : '空槽') + '」已装小抄（点一条卸下）', bx0, ay);
+    ctx.fillText('「' + (ES2 ? ES2.name : '空槽') + '」已装小抄（' + (erPick ? '点红边邪异小抄洗代价' : '点一条卸下') + '）', bx0, ay);
     UI.bagAttachedRows = [];
     if (!ES2) { ctx.font = '600 12.5px "Microsoft YaHei",sans-serif'; ctx.fillStyle = '#b4a58a'; ctx.fillText('先在上边选中一件已装备的装备', bx0 + 4, ay + 28); }
     else {
       const sl = p.equip[sel].slips || [];
       if (!sl.length) { ctx.font = '600 12.5px "Microsoft YaHei",sans-serif'; ctx.fillStyle = '#b4a58a'; ctx.fillText('（空）可装 ' + itemSlots(p.equip[sel].id) + ' 张小抄', bx0 + 4, ay + 28); }
       for (let k = 0; k < sl.length; k++) {
-        const S = SCROLLS[sl[k]]; if (!S) continue;
+        const sidA = sl[k], S = SCROLLS[sidA]; if (!S) continue;
         const r = { x: bx0, y: ay + 14 + k * 38, w: bw, h: 34 }; UI.bagAttachedRows.push(r);
-        const col = qcol(S.q), hot = inRect(m, r);
-        ctx.fillStyle = hot ? '#ffece2' : '#fffaf2'; rr(r.x, r.y, r.w, r.h, 9); ctx.fill();
-        ctx.strokeStyle = hot ? '#d9483a' : '#e6d6b8'; ctx.lineWidth = hot ? 2 : 1.3; ctx.stroke();
+        const col = qcol(S.q), hot = inRect(m, r), evilT = !!(S.evil && S.cost && SCROLLS[sidA + '_c']);
+        if (erPick && !evilT) ctx.globalAlpha = 0.42;
+        ctx.fillStyle = erPick && evilT ? 'rgba(217,72,58,0.10)' : (hot ? '#ffece2' : '#fffaf2'); rr(r.x, r.y, r.w, r.h, 9); ctx.fill();
+        ctx.strokeStyle = (erPick && evilT) || hot ? '#d9483a' : '#e6d6b8'; ctx.lineWidth = (erPick && evilT) ? 2.6 : (hot ? 2 : 1.3); ctx.stroke();
         ctx.fillStyle = col; rr(r.x + 4, r.y + 5, 4, r.h - 10, 2); ctx.fill();
         ctx.font = '800 13px "Microsoft YaHei",sans-serif'; ctx.fillStyle = '#3f2f1e'; ctx.fillText(S.name, r.x + 16, r.y + 17);
-        ctx.textAlign = 'right'; ctx.font = '700 11.5px "Microsoft YaHei",sans-serif'; ctx.fillStyle = hot ? '#c0392b' : '#b4661c'; ctx.fillText(hot ? '点击卸下' : S.lines[0], r.x + r.w - 8, r.y + 17);
-        ctx.textAlign = 'left';
+        ctx.textAlign = 'right'; ctx.font = '700 11.5px "Microsoft YaHei",sans-serif'; ctx.fillStyle = hot || (erPick && evilT) ? '#c0392b' : '#b4661c';
+        ctx.fillText(erPick ? (evilT ? '点它擦掉代价' : mlBagTip(S)) : (hot ? '点击卸下' : mlBagTip(S)), r.x + r.w - 8, r.y + 17);
+        ctx.textAlign = 'left'; ctx.globalAlpha = 1;
       }
     }
 
@@ -22634,7 +22647,7 @@ function drawCraftTab(px, py, pw, ph, cy0, m) {
     } else { ctx.fillStyle = '#b4a58a'; ctx.fillText('（无 · 李艺洁没有专属小抄）', cx0 + 12, ty2 + 37); }
     // 消耗品
     const ty3 = ty2 + 64;
-    ctx.fillStyle = '#ffffff'; rr(cx0, ty3, cwC, 96, 10); ctx.fill();
+    ctx.fillStyle = '#ffffff'; rr(cx0, ty3, cwC, 132, 10); ctx.fill();
     ctx.strokeStyle = '#e6d3ae'; ctx.lineWidth = 1.4; ctx.stroke();
     ctx.font = '900 13px "Microsoft YaHei",sans-serif'; ctx.fillStyle = LT.head; ctx.fillText('消耗品', cx0 + 12, ty3 + 15);
     drawDrinkIcon(ctx, 'beer', cx0 + 28, ty3 + 46, 28);
@@ -22643,8 +22656,16 @@ function drawCraftTab(px, py, pw, ph, cy0, m) {
     drawDrinkIcon(ctx, 'baijiu', cx0 + 28, ty3 + 78, 28);
     ctx.font = '800 13px "Microsoft YaHei",sans-serif'; ctx.fillStyle = '#2f7fa8'; ctx.fillText('白酒 ×' + p.drinks.baijiu, cx0 + 50, ty3 + 70);
     ctx.font = '600 11.5px "Microsoft YaHei",sans-serif'; ctx.fillStyle = '#8a7358'; ctx.fillText('2 键回能 40 · 满能触发「高粱酒劲」伤害×1.5', cx0 + 50, ty3 + 87);
+    // v3.29：橡皮擦（手动消耗品 · 点「使用」再选要洗代价的邪异小抄）
+    ctx.beginPath(); ctx.arc(cx0 + 28, ty3 + 106, 13, 0, TAU); ctx.fillStyle = 'rgba(255,214,120,0.42)'; ctx.fill(); ctx.lineWidth = 1.6; ctx.strokeStyle = '#d98a1c'; ctx.stroke();
+    ctx.textAlign = 'center'; ctx.font = '900 14px "KaiTi",serif'; ctx.fillStyle = '#5a3d16'; ctx.fillText('擦', cx0 + 28, ty3 + 107); ctx.textAlign = 'left';
+    ctx.font = '800 13px "Microsoft YaHei",sans-serif'; ctx.fillStyle = '#a0601a'; ctx.fillText('橡皮擦 ×' + erN, cx0 + 50, ty3 + 100);
+    ctx.font = '600 11.5px "Microsoft YaHei",sans-serif'; ctx.fillStyle = (erN > 0 && evilN > 0) ? '#3f7a4a' : '#8a7358';
+    ctx.fillText(erN > 0 ? (evilN > 0 ? '可洗邪异小抄 ' + evilN + ' 张 · 手动选目标' : '没有带代价的邪异小抄') : '文具店 35 金 / 小卖部有售', cx0 + 50, ty3 + 117);
+    UI.bagEraserBtn = { x: cx0 + cwC - 96, y: ty3 + 91, w: 84, h: 30 };
+    inkBtn(UI.bagEraserBtn, erPick ? '取消' : '使用', inRect(m, UI.bagEraserBtn), erPick ? '#d9483a' : LT.accent, !erPick && erN <= 0);
     // 属性总览
-    const ty4 = ty3 + 106, bh2 = py + ph - 16 - ty4, mm = relicMod(p);
+    const ty4 = ty3 + 142, bh2 = py + ph - 16 - ty4, mm = relicMod(p);
     ctx.fillStyle = '#ffffff'; rr(cx0, ty4, cwC, bh2, 10); ctx.fill();
     ctx.strokeStyle = '#e6d3ae'; ctx.lineWidth = 1.4; ctx.stroke();
     ctx.font = '900 13px "Microsoft YaHei",sans-serif'; ctx.fillStyle = LT.head; ctx.fillText('当前属性总览（传家宝 + 6 格装备 + 已装小抄）', cx0 + 12, ty4 + 15);
@@ -22677,13 +22698,13 @@ function drawCraftTab(px, py, pw, ph, cy0, m) {
     const p = G.p; if (!p) return;
     G.bagT = (G.bagT || 0) + dt;
     if (G.toast) { G.toast.t += dt; if (G.toast.t > 2.4) G.toast = null; }
-    if (IN.j.craft) { G.bagTab = (G.bagTab === 'craft') ? 'bag' : 'craft'; G.toast = null; SFX.pick(); return; }
-    if (IN.j.bag || IN.j.pause || IN.j.ok) { G.bagOpen = false; G.toast = null; SFX.pick(); return; }
+    if (IN.j.craft) { G.eraserPick = false; G.bagTab = (G.bagTab === 'craft') ? 'bag' : 'craft'; G.toast = null; SFX.pick(); return; }
+    if (IN.j.bag || IN.j.pause || IN.j.ok) { G.bagOpen = false; G.eraserPick = false; G.toast = null; SFX.pick(); return; }
     if (!(IN.j.click && IN.click)) return;
     const pt = IN.click;
-    if (UI.bagClose && inRect(pt, UI.bagClose)) { G.bagOpen = false; SFX.pick(); return; }
+    if (UI.bagClose && inRect(pt, UI.bagClose)) { G.bagOpen = false; G.eraserPick = false; SFX.pick(); return; }
     const tabs = UI.bagTabs || [];
-    for (const tb of tabs) if (inRect(pt, tb.r)) { if ((G.bagTab || 'bag') !== tb.key) { G.bagTab = tb.key; G.toast = null; } SFX.pick(); return; }
+    for (const tb of tabs) if (inRect(pt, tb.r)) { if ((G.bagTab || 'bag') !== tb.key) { G.bagTab = tb.key; G.eraserPick = false; G.toast = null; } SFX.pick(); return; }
     if ((G.bagTab || 'bag') === 'craft') {   // 合成台页签：选配方 / 切路线 / 点合成
       const rows = UI.craftRows || [];
       for (let i = 0; i < rows.length; i++) if (inRect(pt, rows[i])) { if (G.craftSel !== i) { G.craftSel = i; G.craftRoute = 0; } SFX.pick(); return; }
@@ -22691,6 +22712,33 @@ function drawCraftTab(px, py, pw, ph, cy0, m) {
       for (let i = 0; i < rts.length; i++) if (inRect(pt, rts[i])) { G.craftRoute = i; SFX.pick(); return; }
       if (UI.craftBtn && inRect(pt, UI.craftBtn)) { craftItem(p, CRAFT_IDS[clamp(G.craftSel | 0, 0, CRAFT_IDS.length - 1)], G.craftRoute | 0); return; }
       return;
+    }
+    // v3.29：橡皮擦 —— 手动点「使用」→ 再点一张带代价的邪异小抄（背包 / 选中装备已装小抄）
+    if (UI.bagEraserBtn && inRect(pt, UI.bagEraserBtn)) {
+      if (G.eraserPick) { G.eraserPick = false; G.toast = { text: '已取消使用橡皮擦', col: '#ffe9c8', t: 0 }; SFX.pick(); return; }
+      const n = ML.eraserCount ? ML.eraserCount(p) : 0, tg = ML.evilScrollTargets ? ML.evilScrollTargets(p) : [];
+      if (n <= 0) { G.toast = { text: '背包里没有橡皮擦（文具店老板 35 金 / 小卖部有概率出售）', col: '#ffb0a0', t: 0 }; SFX.deny(); return; }
+      if (!tg.length) { G.toast = { text: '没有带代价的邪异小抄可以用橡皮擦', col: '#ffb0a0', t: 0 }; SFX.deny(); return; }
+      G.eraserPick = true; G.toast = { text: '橡皮擦：点一张红边的邪异小抄 → 洗掉它的代价（点别处取消）', col: '#ffe9c8', t: 0 }; SFX.pick(); return;
+    }
+    if (G.eraserPick) {
+      G.eraserPick = false;
+      const tg = ML.evilScrollTargets ? ML.evilScrollTargets(p) : [];
+      const sr0 = UI.bagScrollRows || [];
+      for (let k = 0; k < sr0.length; k++) if (inRect(pt, sr0[k])) {
+        const t0 = tg.find(x => x.where === 'bag' && x.k === k);
+        if (t0 && ML.useEraser(p, t0)) { G.toast = { text: '橡皮擦：洗掉了 1 张邪异小抄的代价（还剩 ' + ML.eraserCount(p) + ' 张橡皮擦）', col: '#9fe0a8', t: 0 }; SFX.pick(); }
+        else { G.toast = { text: '这张不用擦：只有带代价的邪异小抄才能用橡皮擦', col: '#ffb0a0', t: 0 }; SFX.deny(); }
+        return;
+      }
+      const ar0 = UI.bagAttachedRows || [];
+      for (let k = 0; k < ar0.length; k++) if (inRect(pt, ar0[k])) {
+        const t0 = tg.find(x => x.where === 'equip' && x.slot === (G.bagSel | 0) && x.k === k);
+        if (t0 && ML.useEraser(p, t0)) { G.toast = { text: '橡皮擦：洗掉了「' + SCROLLS[t0.sid].name + '」的代价（还剩 ' + ML.eraserCount(p) + ' 张橡皮擦）', col: '#9fe0a8', t: 0 }; SFX.pick(); }
+        else { G.toast = { text: '这张不用擦：只有带代价的邪异小抄才能用橡皮擦', col: '#ffb0a0', t: 0 }; SFX.deny(); }
+        return;
+      }
+      G.toast = { text: '已取消使用橡皮擦', col: '#ffe9c8', t: 0 }; SFX.deny(); return;
     }
     for (let i = 0; i < 6; i++) if (UI.bagEqSlots && inRect(pt, UI.bagEqSlots[i])) { G.bagSel = i; SFX.pick(); return; }
     if (UI.bagUnequip && inRect(pt, UI.bagUnequip)) {
@@ -23775,7 +23823,7 @@ function drawShopCard(it, x, y, w, h, p, hot) {
     if (G.shop) { if (ML.shopClick()) { clearJust(); return; } updateShop(dtReal); clearJust(); return; }
     if (G.bagOpen) { updateBag(dtReal); clearJust(); return; }
     if (G.relicPick) { updateRelicPick(dtReal); clearJust(); return; }
-    if (IN.j.bag || IN.j.craft) { G.bagOpen = true; G.bagTab = IN.j.craft ? 'craft' : 'bag'; G.bagSel = (G.bagSel == null) ? 0 : G.bagSel; G.bagT = 0; G.toast = null; SFX.pick(); clearJust(); return; }
+    if (IN.j.bag || IN.j.craft) { G.bagOpen = true; G.bagTab = IN.j.craft ? 'craft' : 'bag'; G.bagSel = (G.bagSel == null) ? 0 : G.bagSel; G.bagT = 0; G.eraserPick = false; G.toast = null; SFX.pick(); clearJust(); return; }
     if (G.toast) { G.toast.t += dtReal; if (G.toast.t > 2.2) G.toast = null; }
     if (G.tipPin) { G.tipPin.t -= dtReal; if (G.tipPin.t <= 0) G.tipPin = null; }
     // 触屏 / 鼠标：点右下装备格 / 传家宝槽 → 固定装备详情浮窗
@@ -23891,7 +23939,7 @@ function drawShopCard(it, x, y, w, h, p, hot) {
       giveScroll(id) { return G.p ? grantScrollItem(G.p, id) : false; },
       setGold(n) { if (G.p) G.p.gold = n; return G.p ? G.p.gold : 0; },
       stats() { return G.p ? relicMod(G.p) : null; },
-      bag(open) { G.bagOpen = open == null ? !G.bagOpen : !!open; if (G.bagOpen) { G.bagTab = 'bag'; G.bagT = 0; G.toast = null; if (G.bagSel == null) G.bagSel = 0; } return G.bagOpen; },
+      bag(open) { G.bagOpen = open == null ? !G.bagOpen : !!open; if (G.bagOpen) { G.bagTab = 'bag'; G.bagT = 0; G.eraserPick = false; G.toast = null; if (G.bagSel == null) G.bagSel = 0; } return G.bagOpen; },
       bagSel(i) { G.bagSel = i; },
       // —— v3.6 合成台测试接口 ——
       craftTab(sel) { G.bagOpen = true; G.bagTab = 'craft'; G.bagT = 0; G.toast = null; if (sel != null) { G.craftSel = sel; G.craftRoute = 0; } return { tab: G.bagTab, sel: G.craftSel }; },
@@ -24030,7 +24078,7 @@ function drawShopCard(it, x, y, w, h, p, hot) {
       ML_SC_FAM[id] = fam; ML_SC_FAM[id + '_c'] = fam;
     });
     SCROLLS.c_bold = { id: 'c_bold', name: '重点加粗', q: 'gold', price: 120, bold: 0.15, st: {}, lines: ['同一件装备上其余小抄效果 +15%'] };
-    SCROLLS.c_eraser = { id: 'c_eraser', name: '橡皮擦', q: 'gold', price: 100, eraser: true, st: {}, lines: ['消耗品：洗掉 1 张邪异小抄的代价', '没带邪异时自动留着，下次拿到邪异即生效'] };
+    SCROLLS.c_eraser = { id: 'c_eraser', name: '橡皮擦', q: 'gold', price: 100, eraser: true, st: {}, lines: ['消耗品：手动对 1 张带代价的邪异小抄使用（背包里点「使用」→ 选目标）', '洗掉它的代价 → 变成「已洗」版 · 不自动生效'] };
     SCROLL_IDS.length = 0;
     for (const k of Object.keys(SCROLLS)) if (!/_c$/.test(k) && k !== 'c_eraser') SCROLL_IDS.push(k);
     SCROLL_IDS.push('c_eraser');
@@ -24207,18 +24255,29 @@ function drawShopCard(it, x, y, w, h, p, hot) {
     popup(p.x, p.z, p.h + 190, '错题胶带：' + SCROLLS[c.sid].name + ' → ' + SCROLLS[c.to].name, '#ffd24a', 21, true);
     return { from: c.sid, to: c.to };
   };
-  ML.autoEraser = function (p) {
-    if (!p || !p.scrolls || !p.scrolls.length) return 0;
-    let n = 0;
-    for (let i = p.scrolls.length - 1; i >= 0; i--) {
-      if (p.scrolls[i] !== 'c_eraser') continue;
-      // 找一张邪异小抄（背包或已装备孔位）
-      let done = false;
-      for (let k = 0; k < p.scrolls.length && !done; k++) { const sid = p.scrolls[k], S = SCROLLS[sid]; if (S && S.evil && SCROLLS[sid + '_c']) { p.scrolls[k] = sid + '_c'; done = true; } }
-      for (let s = 0; s < 6 && !done; s++) { const it = p.equip[s]; if (!it) continue; for (let k = 0; k < (it.slips || []).length && !done; k++) { const sid = it.slips[k], S = SCROLLS[sid]; if (S && S.evil && SCROLLS[sid + '_c']) { it.slips[k] = sid + '_c'; done = true; } } }
-      if (done) { p.scrolls.splice(p.scrolls.indexOf('c_eraser'), 1); recalcStats(p); n++; popup(p.x, p.z, p.h + 180, '橡皮擦：洗掉了 1 张邪异小抄的代价', '#ffe9c8', 22, true); }
-    }
-    return n;
+  /* —— v3.29：橡皮擦 = 手动消耗品（不再自动洗）。玩家在背包里点「使用」→ 再点一张带代价的邪异小抄 —— */
+  ML.eraserCount = function (p) { return (p && p.scrolls) ? p.scrolls.filter(x => x === 'c_eraser').length : 0; };
+  ML.evilScrollTargets = function (p) {   // 所有「带代价」的邪异小抄：背包 + 6 个装备孔（已洗版没有 cost，不算）
+    const out = [];
+    if (!p) return out;
+    (p.scrolls || []).forEach((sid, k) => { const S = SCROLLS[sid]; if (S && S.evil && S.cost && SCROLLS[sid + '_c']) out.push({ where: 'bag', k, sid }); });
+    for (let s = 0; s < 6; s++) { const it = p.equip[s]; if (!it) continue; (it.slips || []).forEach((sid, k) => { const S = SCROLLS[sid]; if (S && S.evil && S.cost && SCROLLS[sid + '_c']) out.push({ where: 'equip', slot: s, k, sid }); }); }
+    return out;
+  };
+  ML.useEraser = function (p, tgt) {   // 对指定邪异小抄用 1 张橡皮擦：洗掉代价（→ 已洗版），消耗 1 张 c_eraser
+    if (!p || !tgt || !p.scrolls) return false;
+    const ei = p.scrolls.indexOf('c_eraser'); if (ei < 0) return false;
+    let arr = null, idx = -1;
+    if (tgt.where === 'bag') { arr = p.scrolls; idx = tgt.k | 0; }
+    else if (tgt.where === 'equip') { const it = p.equip[tgt.slot | 0]; if (!it || !it.slips) return false; arr = it.slips; idx = tgt.k | 0; }
+    if (!arr) return false;
+    const sid = arr[idx], S = SCROLLS[sid];
+    if (!S || !S.evil || !S.cost || !SCROLLS[sid + '_c']) return false;
+    arr[idx] = sid + '_c';
+    p.scrolls.splice(ei, 1);
+    recalcStats(p);
+    if (G.p === p) popup(p.x, p.z, p.h + 180, '橡皮擦：「' + S.name + '」洗掉了代价 → ' + SCROLLS[sid + '_c'].name, '#ffe9c8', 22, true);
+    return true;
   };
 
   /* ============================ P1-1 天赋树（64 节点 · 8 线 × 8 阶） ============================ */
@@ -24601,7 +24660,6 @@ function drawShopCard(it, x, y, w, h, p, hot) {
   ML.update = function (dt) {
     const p = G.p; if (!p || !G.map || G.screen !== 'play') return;
     const s = ML.initP(p), m = relicMod(p);
-    ML.autoEraser(p);
     if (s.chill > 0) s.chill = Math.max(0, s.chill - dt);
     if (s.frozen > 0) { s.frozen -= dt; p.vx = 0; p.vz = 0; }
     s.shangkeCd = Math.max(0, (s.shangkeCd || 0) - dt); s.wuxCd = Math.max(0, (s.wuxCd || 0) - dt); s.critCd = Math.max(0, (s.critCd || 0) - dt); s.critT = Math.max(0, (s.critT || 0) - dt);
@@ -24828,10 +24886,19 @@ function drawShopCard(it, x, y, w, h, p, hot) {
   function openShop(p) {
     if (!p) return;
     G.shopTalked = true;
-    const t = mlTal();
-    G.shop = { t: 0, stock: rollShopStock(p), rerollN: 0, sellPage: 0, sel: null, freeReroll: (t.freeReroll || 0) + (mlHasRel(p, 'zhangben') ? 2 : 0), relicBought: false };
+    // v3.29：同一关内重复找老板娘对话 → 复用同一份货架与状态（已买走 / 已重新进货 / 免费进货次数 / 传家宝再抽），不再每次自动刷新
+    // G.shopMemo 在 startStage / onStageCleared 里清空（换关、新一局、清场后才重新进货）
+    const memo = (G.shopMemo && G.shopMemo.stageIdx === G.stageIdx) ? G.shopMemo : null;
+    if (memo) {
+      memo.t = 0; memo.sel = null;
+      G.shop = memo;
+    } else {
+      const t = mlTal();
+      G.shop = { t: 0, stock: rollShopStock(p), rerollN: 0, sellPage: 0, sel: null, freeReroll: (t.freeReroll || 0) + (mlHasRel(p, 'zhangben') ? 2 : 0), relicBought: false, stageIdx: G.stageIdx };
+      G.shopMemo = G.shop;
+      G.stats.shop = (G.stats.shop || 0) + 1;
+    }
     G.toast = null; G.tipPin = null;
-    G.stats.shop = (G.stats.shop || 0) + 1;
     SFX.pick();
   }
   function shopReroll(p) {
@@ -25088,7 +25155,7 @@ function drawShopCard(it, x, y, w, h, p, hot) {
     const r01 = STAGES[0], r14 = STAGES[1];
     r14.name = '第 15 关 · Boss · 铁头老师';
     r14.sub = MLB_BOSS_SUB;
-    r14.boss = Object.assign({}, r14.boss, { hp: 520, name: '铁头老师' });
+    r14.boss = Object.assign({}, r14.boss, { hp: 2000, name: '铁头老师' });   // v3.29 Boss 血量上调（原 520）
     const mid = [
       ml6Stage({ id: 'r02', seed: 2, wx: 2500, cap: 10, name: '第 2 关 · 教室 · 早读突袭', sub: '书声里冷不丁冒出来的卷王 · 精英带词缀（击杀必掉宝箱）', crates: 10,
         seq: ml6Seq(['juanwang', 'juanwang', 'ganling', 'labai', 'juanwang', 'hutou', 'ganling', 'juanwang'], 28, { 7: 'elite:juanwang', 16: 'elite:ganling', 24: 'elite:hutou' }) }),
@@ -25097,7 +25164,7 @@ function drawShopCard(it, x, y, w, h, p, hot) {
       ml6Stage({ id: 'r04', seed: 4, wx: 2500, cap: 10, name: '第 4 关 · 办公室外 · 查作业', sub: '铁头跟班（重甲）扎堆 · 别被堵在墙角，善用精防踢飞', crates: 11,
         seq: ml6Seq(['hutou', 'juanwang', 'labai', 'hutou', 'ganling', 'juanwang', 'labaiP', 'hutou'], 30, { 6: 'elite:hutou', 15: 'elite:labaiP', 23: 'elite:hutou', 28: 'elite:juanwang' }) }),
       ml6Stage({ id: 'r05', seed: 5, wx: 2300, amb: 'night', cap: 5, name: '第 5 关 · Boss · 学委', sub: MLB_BOSS_SUB, crates: 8,
-        boss: { xw: 1560, zw: 480, hp: 360, name: '学委·铁面' } }),
+        boss: { xw: 1560, zw: 480, hp: 1200, name: '学委·铁面' } }),
       ml6Stage({ id: 'r06', seed: 6, wx: 2500, amb: 'night', cap: 10, name: '第 6 关 · 晚自习教室', sub: '第二章开场 · 夜色里的教室 · 小抄与装备成型关键期', crates: 10,
         seq: ml6Seq(['juanwang', 'ganling', 'juanwang', 'labai', 'hutou', 'ganling', 'juanwang', 'labaiP'], 30, { 9: 'elite:juanwang', 19: 'elite:hutou', 27: 'elite:ganling' }) }),
       ml6Stage({ id: 'r07', seed: 7, wx: 2700, amb: 'night', cap: 11, name: '第 7 关 · 实验室 · 值日', sub: '长卷轴 · 赶铃人+喇叭委员混编 · 左右两端都会来人', crates: 12,
@@ -25107,7 +25174,7 @@ function drawShopCard(it, x, y, w, h, p, hot) {
       ml6Stage({ id: 'r09', seed: 9, wx: 2500, amb: 'night', cap: 10, name: '第 9 关 · 宿舍楼道 · 熄灯', sub: 'Boss 前最后一关 · 重甲+远程 · 带着状态进老赵的场', crates: 11,
         seq: ml6Seq(['hutou', 'juanwang', 'labai', 'ganling', 'hutou', 'juanwang', 'labaiP', 'ganling'], 32, { 11: 'elite:hutou', 21: 'elite:labaiP', 30: 'elite:hutou' }) }),
       ml6Stage({ id: 'r10', seed: 10, wx: 2300, amb: 'night', cap: 5, name: '第 10 关 · Boss · 老赵', sub: MLB_BOSS_SUB, crates: 8,
-        boss: { xw: 1560, zw: 480, hp: 470, name: '老赵·年级主任' } }),
+        boss: { xw: 1560, zw: 480, hp: 1600, name: '老赵·年级主任' } }),
       ml6Stage({ id: 'r11', seed: 11, wx: 2600, cap: 11, name: '第 11 关 · 冲刺班教室', sub: '第三章 · 初三冲刺 · 怪更密，精英更多', crates: 12,
         seq: ml6Seq(['juanwang', 'ganling', 'labai', 'hutou', 'ganling', 'juanwang', 'labaiP', 'hutou'], 34, { 8: 'elite:juanwang', 17: 'elite:hutou', 25: 'elite:ganling', 32: 'elite:labaiP' }) }),
       ml6Stage({ id: 'r12', seed: 12, wx: 2700, amb: 'night', cap: 11, name: '第 12 关 · 模拟考场', sub: '夜里模拟考 · 精英成群 · 战利品宝箱能开属性书 / 补考', crates: 12,
@@ -25666,9 +25733,9 @@ function drawShopCard(it, x, y, w, h, p, hot) {
     } else if (F.style === 'tile' || F.style === 'stone') {
       ctx.fillStyle = F.base || '#d8cfbe'; ctx.fillRect(0, gh, W, H - gh);
       const tw = F.tile || 70, x0 = ((xL % tw) + tw) % tw;
-      // 竖缝（世界锚定、随镜头 1:1 滚动）
+      // 竖缝（世界锚定、随镜头 1:1 滚动）：世界 x=k·tw → 屏幕 x = xL + k·tw，xL=sxOf(0) 镜头右移时减小 → 缝向左走
       ctx.strokeStyle = F.line || 'rgba(90,80,60,0.18)'; ctx.lineWidth = 1.6;
-      for (let x = -x0; x < W + tw; x += tw) { ctx.beginPath(); ctx.moveTo(x, gh); ctx.lineTo(x + (x - W / 2) * 0.0001, H); ctx.stroke(); }
+      for (let x = x0 - tw; x < W + tw; x += tw) { ctx.beginPath(); ctx.moveTo(x, gh); ctx.lineTo(x + (x - W / 2) * 0.0001, H); ctx.stroke(); }
       // 横缝（越远越密）
       let yy = gh, step = 12; const rows = [];
       while (yy < H) { rows.push(yy); step *= 1.42; yy += step; }
@@ -25697,15 +25764,17 @@ function drawShopCard(it, x, y, w, h, p, hot) {
       const g = ctx.createLinearGradient(0, gh, 0, H);
       g.addColorStop(0, F.base || '#d9c8a8'); g.addColorStop(1, '#bfa57c');
       ctx.fillStyle = g; ctx.fillRect(0, gh, W, H - gh);
-      // 水泥颗粒 + 伸缩缝
+      // 水泥颗粒（世界锚定，随镜头滚动）+ 伸缩缝
+      const gw = W + 160;
       for (let i = 0; i < 70; i++) {
-        const px = hash(i * 7.3) * W, py = gh + hash(i * 3.9) * (H - gh);
+        const px = (((hash(i * 7.3) * gw + xL) % gw) + gw) % gw - 80, py = gh + hash(i * 3.9) * (H - gh);
+        if (px < -8 || px > W + 8) continue;
         ctx.fillStyle = 'rgba(120,96,60,' + (0.05 + 0.08 * hash(i * 1.7)).toFixed(3) + ')';
         ctx.fillRect(px, py, 2 + hash(i) * 4, 1.4);
       }
       ctx.strokeStyle = F.line || 'rgba(110,86,52,0.22)'; ctx.lineWidth = 2;
       const seg = 240, o = ((xL % seg) + seg) % seg;
-      for (let x = -o; x < W + seg; x += seg) { ctx.beginPath(); ctx.moveTo(x, gh); ctx.lineTo(x, H); ctx.stroke(); }
+      for (let x = o - seg; x < W + seg; x += seg) { ctx.beginPath(); ctx.moveTo(x, gh); ctx.lineTo(x, H); ctx.stroke(); }
       ctx.beginPath(); ctx.moveTo(0, gh + (H - gh) * 0.52); ctx.lineTo(W, gh + (H - gh) * 0.52); ctx.stroke();
       if (F.tint) { ctx.fillStyle = F.tint; ctx.fillRect(0, gh, W, H - gh); }
     }
@@ -26119,7 +26188,7 @@ function drawShopCard(it, x, y, w, h, p, hot) {
     const gold = p.gold || 0;
     if (id === 'wenju') {
       out.push({ key: 'eraser', name: '橡皮擦', icon: '擦', price: NPC8.PRICE.eraser, ok: gold >= NPC8.PRICE.eraser && !(p.ml && p.ml.evilFree),
-        desc: '获得 1 张「橡皮擦」小抄：洗掉 1 张邪异小抄的代价（有邪异小抄就立刻洗掉）', why: gold < NPC8.PRICE.eraser ? '金币不足' : '' });
+        desc: '获得 1 张「橡皮擦」小抄：不自动用 · 在背包（B）里点「使用橡皮擦」再选要洗掉代价的邪异小抄', why: gold < NPC8.PRICE.eraser ? '金币不足' : '' });
       out.push({ key: 'recopy', name: '多抄一遍', icon: '抄', price: NPC8.PRICE.recopy, ok: gold >= NPC8.PRICE.recopy && !used.recopy,
         desc: '立刻获得 1 张随机蓝档小抄（10 家族随机 · 每关限 1 次）', why: used.recopy ? '本关已买过' : (gold < NPC8.PRICE.recopy ? '金币不足' : '') });
     } else if (id === 'shitang') {
@@ -26159,9 +26228,8 @@ function drawShopCard(it, x, y, w, h, p, hot) {
     if (!a) return false;
     if (!a.ok) { SFX.deny(); npc8Msg('不行：' + (a.why || '条件不满足'), '#ffb0a0'); return false; }
     if (key === 'eraser') {
-      p.gold -= NPC8.PRICE.eraser; grantScrollItem(p, 'c_eraser');
-      const n = ML.autoEraser(p); recalcStats(p); SFX.pick();
-      npc8Msg('买下「橡皮擦」小抄' + (n ? '，当场洗掉了 ' + n + ' 张邪异小抄' : '（以后拿到邪异小抄会自动洗）'), '#ffe9a8');
+      p.gold -= NPC8.PRICE.eraser; grantScrollItem(p, 'c_eraser'); recalcStats(p); SFX.pick();
+      npc8Msg('买下「橡皮擦」小抄：进背包（B）→ 消耗品栏点「使用」→ 再点要洗掉代价的邪异小抄', '#ffe9a8');
     } else if (key === 'recopy') {
       p.gold -= NPC8.PRICE.recopy;
       const fams = Object.keys(ML_FAM_TIER_ID), fam = fams[randi(0, fams.length - 1)], sid = ML_FAM_TIER_ID[fam].blue;
