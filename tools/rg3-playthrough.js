@@ -1,22 +1,34 @@
 // 2.5D 轮回闯关全流程回归。默认走浏览器的正常帧循环，--fast 将每个战斗帧按 1/60 秒推进并绘制。
 // CHROME 可指定 Chromium 可执行文件。CHAR=liyijie 或 gojo，EXAM=1 可测试期末考试。
 // 设 TOUR=1 时额外寻找暗室与座次表或护送同学，LANE=rail 选下路，默认走上路。
+// CAMPUS_ROUTE=shop 逐关逛店（默认），direct 走场内直达，explore 走岔道与西门。
+// --touch 在模拟手机横屏中点击入口和选人卡，战斗时向游戏画布派发摇杆与按钮的 PointerEvent。
 // 设 OUT=/path 保存各关截图及 JSON 战报。仅在全新的测试浏览器上下文内运行。
 const { chromium } = require('playwright-core');
 const { pathToFileURL } = require('node:url');
 const path = require('node:path'),
   fs = require('node:fs');
-const { OUT, CHROME, CHAR = 'gojo', EXAM, TOUR, LANE = 'window' } = process.env;
+const { OUT, CHROME, CHAR = 'gojo', EXAM, TOUR, CAMPUS_ROUTE = 'shop', LANE = 'window' } = process.env;
 const fast = process.argv.includes('--fast');
+const touch = process.argv.includes('--touch');
 const url = pathToFileURL(path.resolve(__dirname, '..', '下课别走.html')).href;
 const errors = [];
 async function main() {
   if (!['gojo', 'liyijie'].includes(CHAR)) throw Error('CHAR 必须是 gojo 或 liyijie');
   if (!['window', 'rail'].includes(LANE)) throw Error('LANE 必须是 window 或 rail');
+  if (!['shop', 'direct', 'explore'].includes(CAMPUS_ROUTE))
+    throw Error('CAMPUS_ROUTE 必须是 shop、direct 或 explore');
   if (OUT) fs.mkdirSync(OUT, { recursive: true });
   const browser = await chromium.launch({ executablePath: CHROME, headless: true, args: ['--mute-audio'] });
   try {
-    const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+    const page = await browser.newPage(
+      touch
+        ? { viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true, deviceScaleFactor: 1 }
+        : { viewport: { width: 1280, height: 720 } }
+    );
+    page.on('request', (request) => {
+      if (/^https?:/.test(request.url())) errors.push(request.url().slice(0, 140));
+    });
     page.on('pageerror', (e) => {
       errors.push(e.stack);
       console.error(e.stack);
@@ -35,24 +47,37 @@ async function main() {
         window.AudioContext = window.webkitAudioContext = undefined;
       });
     await page.goto(url);
-    await page.waitForFunction(() => window.__xkbz?.bootDone());
-    await page.keyboard.press('2');
+    await page.waitForFunction(() => window.__xkbz?.bootDone() && window.RG3 && BOOT.fadeIn <= 0);
+    const tap = async (fn) => {
+      const zone = await page.evaluate(fn),
+        box = await page.locator('#game').boundingBox();
+      await page.touchscreen.tap(
+        box.x + ((zone.x + zone.w / 2) * box.width) / 1280,
+        box.y + ((zone.y + zone.h / 2) * box.height) / 720
+      );
+    };
+    if (touch) await tap(() => RG3.titleBtn);
+    else await page.keyboard.press('2');
     await page.waitForFunction(() => RG3.active && RG3.G.screen === 'select');
-    if (CHAR === 'gojo') await page.keyboard.press('ArrowRight');
+    if (touch) {
+      if (CHAR === 'gojo') await tap(() => RG3.UI.selCards[1]);
+      else await tap(() => RG3.UI.selCards[0]);
+    } else if (CHAR === 'gojo') await page.keyboard.press('ArrowRight');
     await page.waitForFunction((char) => RG3.G.charId === char, CHAR);
     if (EXAM === '1') {
-      const r = await page.evaluate(() => RG3.UI.examBtn);
-      await page.mouse.click(r.x + r.w / 2, r.y + r.h / 2);
+      if (touch) await tap(() => RG3.UI.examBtn);
+      else await page.keyboard.press('h');
       await page.waitForFunction(() => RG3.G.hardExam);
     }
-    await page.keyboard.press('Enter');
-    await page.waitForFunction(() => RG3.G.screen === 'play' && RG3.G.relicGate);
+    if (touch) await tap(() => RG3.UI.selStart);
+    else await page.keyboard.press('Enter');
+    await page.waitForFunction(() => RG3.G.screen === 'play' && RG3.G.relicGate && RG3.UI.chestPrompt);
     await page.exposeFunction('onPoint', (result) => {
       if (OUT && result.image)
         fs.writeFileSync(path.join(OUT, result.name + '.jpg'), Buffer.from(result.image.split(',')[1], 'base64'));
       if (result.log && /clear|dead|win|stuck/.test(result.name)) console.log(JSON.stringify(result.log));
     });
-    await page.addScriptTag({ content: advance.toString() });
+    await page.addScriptTag({ content: touchStep.toString() + '\n' + advance.toString() });
     const result = await page.evaluate(
       async (cfg) => {
         window.manual = cfg.fast;
@@ -66,6 +91,8 @@ async function main() {
           retries: 0,
           results: [],
           keys: {},
+          samples: {},
+          blanks: 0,
         };
         for (;;) {
           if (!cfg.fast) await new Promise(requestAnimationFrame);
@@ -74,9 +101,15 @@ async function main() {
           if (r.done) return r.done;
         }
       },
-      { fast, tour: TOUR === '1', shots: !!OUT, upper: LANE !== 'rail' },
+      { fast, touch, pathMode: CAMPUS_ROUTE, tour: TOUR === '1', shots: !!OUT, upper: LANE !== 'rail' }
     );
     if (OUT) fs.writeFileSync(path.join(OUT, 'result.json'), JSON.stringify({ ...result, errors }, null, 2));
+    if (touch) {
+      const q = result.touchEvents;
+      if (!q?.pointermove || !q.j || !q.e || q.pointerup !== q.pointerdown)
+        throw Error('摇杆、交互或抬手记录异常 ' + JSON.stringify(q));
+      console.log('PASS 模拟触控', q.pointerdown, '次按下与抬起', q.pointermove, '次摇杆移动');
+    }
     if (result.screen === 'win') {
       const before = await page.evaluate(() => RG3.G.runTime);
       await page.evaluate(() => {
@@ -90,6 +123,14 @@ async function main() {
       (!result.journal.secrets.includes(4) || !result.journal.secrets.includes(13) || !result.journal.examAid)
     )
       throw Error('支线路线未完成 ' + JSON.stringify(result.journal));
+    if (
+      result.pathMode === 'explore' &&
+      (!result.journal.ways.bridge?.won ||
+        !result.journal.ways.rain?.won ||
+        !(result.journal.ways.clock?.won || result.journal.ways.clock?.lost) ||
+        ![4, 9, 14].every((n) => result.journal.pages[n - 1]?.exit?.dir === 'left'))
+    )
+      throw Error('未走完三条岔路或西门');
     if (result.exam && result.awakened.join(',') !== '5,10,15') throw Error('有首领没有觉醒 ' + result.awakened);
     if (result.screen !== 'win' || !result.complete || errors.length)
       throw Error('通关验证失败 ' + JSON.stringify(errors));
@@ -98,17 +139,140 @@ async function main() {
     await browser.close();
   }
 }
-function advance({ shots, fast, tour }) {
+function touchStep(rg, g, b, fast) {
+  // 手机输入对照。使用游戏中的摇杆、触屏按钮和实际提示矩形。
+  const cv = document.querySelector('#game'),
+    area = cv.getBoundingClientRect(),
+    ui = rg.UI;
+  const point = (id, kind, x, y) => {
+    cv.dispatchEvent(
+      new PointerEvent(kind, {
+        pointerId: id,
+        pointerType: 'touch',
+        buttons: kind === 'pointerup' ? 0 : 1,
+        bubbles: true,
+        cancelable: true,
+        clientX: area.left + (x * area.width) / 1280,
+        clientY: area.top + (y * area.height) / 720,
+      })
+    );
+    b.samples[kind] = (b.samples[kind] || 0) + 1;
+  };
+  const buttons = {
+    j: [1150, 622],
+    k: [1046, 614],
+    l: [1052, 512],
+    r: [966, 470],
+    u: [952, 566],
+    i: [928, 638],
+    o: [1004, 672],
+    Space: [1198, 506],
+    1: [63, 104],
+    2: [154, 104],
+  };
+  return (dirs = '', tap = '') => {
+    const dx = Number(dirs.includes('d')) - Number(dirs.includes('a')),
+      dz = Number(dirs.includes('s')) - Number(dirs.includes('w'));
+    if ((dx || dz) && !g.passage && g.screen === 'play') {
+      if (!rg.IN.joy.on) {
+        if (b.held.delete('joy')) point(7, 'pointerup', 152, 576);
+        point(7, 'pointerdown', 152, 576);
+      }
+      if (b.dirs !== dirs || !b.held.has('joy')) {
+        point(7, 'pointermove', 152 + dx * 47, 576 + dz * 47);
+        b.dirs = dirs;
+        b.held.add('joy');
+      }
+    } else {
+      if (b.held.has('joy')) point(7, 'pointerup', 152, 576);
+      b.dirs = '';
+      b.held.delete('joy');
+    }
+    if (dirs.includes('k') && !b.held.has('guard')) {
+      point(10, 'pointerdown', ...buttons.k);
+      b.held.add('guard');
+      b.samples.guard = (b.samples.guard || 0) + 1;
+    } else if (!dirs.includes('k') && b.held.has('guard')) {
+      point(10, 'pointerup', ...buttons.k);
+      b.held.delete('guard');
+    }
+    if (tap === 'Space') {
+      b.jumpUntil = g.runTime + 0.18;
+      tap = '';
+    }
+    if (g.runTime < b.jumpUntil && !b.held.has('jump')) {
+      point(8, 'pointerdown', ...buttons.Space);
+      b.held.add('jump');
+      b.samples.jump = (b.samples.jump || 0) + 1;
+    } else if (!(g.runTime < b.jumpUntil) && b.held.has('jump')) {
+      point(8, 'pointerup', ...buttons.Space);
+      b.held.delete('jump');
+    }
+    const at = (r) => (r ? [r.x + r.w * 0.5, r.y + r.h * 0.5] : null);
+    let q;
+    if (tap === 'e') {
+      if (g.relicGate) q = at(ui.chestPrompt);
+      else if (
+        g.annex ||
+        (g.lesson?.extraRoom && !g.lesson.visited && g.p.z < 194 && Math.abs(g.p.x - (g.map.bonus ? 1350 : 828)) < 110)
+      )
+        q = at(ui.annexPrompt);
+      else q = at(ui.roadHits?.[0]) || at(ui.npcPrompt) || at(ui.portalPrompt);
+    } else if (tap === 'Escape') {
+      q = at(
+        g.shop
+          ? ui.shopLeave
+          : g.paused
+            ? ui.pauseResume
+            : g.npcPanel
+              ? ui.npc8Close
+              : g.bagOpen
+                ? ui.bagClose
+                : g.talentOpen
+                  ? ui.talClose
+                  : g.handbook
+                    ? ui.bookLinks?.find((o) => o.id === 'close')
+                    : null
+      );
+    } else if (tap === 'Enter') q = at(ui.deadRetry);
+    else if (tap === '2' && g.relicPick) q = [640, 355];
+    else if (tap) q = buttons[tap];
+    if (tap && !q) {
+      if (++b.blanks >= 80)
+        throw Error(
+          '未定位按钮 ' +
+            JSON.stringify([g.stageIdx, tap, g.p.x, g.p.z, !!g.npcPanel, !!g.bagOpen, !!g.shop, !!g.annex, g.screen])
+        );
+    }
+    if (q) {
+      b.blanks = 0;
+      point(9, 'pointerdown', ...q);
+      const name = g.relicPick ? 'pick' : tap;
+      b.samples[name] = (b.samples[name] || 0) + 1;
+    }
+    if (fast) rg.update(1 / 60);
+    if (q) point(9, 'pointerup', ...q);
+    b.frame++;
+    if (fast) rg.draw(cv.width / 1280);
+  };
+}
+
+function advance({ shots, fast, touch, tour, pathMode }) {
   const rg = window.RG3,
     g = rg.G,
     b = window.route;
-  // 只通过 keydown / keyup 送入动作，不访问作弊接口。
+  // 两种输入共用同一套走位决策，只读取角色与关卡状态。
   const emit = (code, down) => {
     window.dispatchEvent(new KeyboardEvent(down ? 'keydown' : 'keyup', { code, bubbles: true, cancelable: true }));
     if (down) b.keys[code] = (b.keys[code] || 0) + 1;
   };
-  const step = (dirs = '', tap = '') => {
+  const keyStep = (dirs = '', tap = '') => {
     const keys = new Set([...dirs].map((k) => 'Key' + k.toUpperCase()));
+    if (tap === 'Space') {
+      b.jumpUntil = g.runTime + 0.18;
+      tap = '';
+    }
+    if (g.runTime < b.jumpUntil) keys.add('Space');
     for (const k of b.held) if (!keys.has(k)) emit(k, false);
     for (const k of keys) if (!b.held.has(k)) emit(k, true);
     const code = /^[0-9]$/.test(tap) ? 'Digit' + tap : tap.length === 1 ? 'Key' + tap.toUpperCase() : tap;
@@ -119,6 +283,7 @@ function advance({ shots, fast, tour }) {
     b.frame++;
     if (fast) rg.draw(1);
   };
+  const step = touch ? touchStep(rg, g, b, fast) : keyStep;
   function snap(label, show = true, done = false) {
     const p = g.p,
       name = String(g.stageIdx + 1).padStart(2, '0') + '-' + label;
@@ -142,6 +307,9 @@ function advance({ shots, fast, tour }) {
       event: g.lesson?.event,
       route: g.lesson?.route,
       status: g.lesson?.step,
+      stamp: !!g.journal?.stamps.includes(g.map?.id),
+      cart: g.lesson?.cartResult || undefined,
+      checks: g.lesson?.event === 'exam' ? g.lesson?.resolved : undefined,
     };
     if (label === 'clear') b.results.push(log);
     let image;
@@ -156,7 +324,11 @@ function advance({ shots, fast, tour }) {
         ? {
             screen: g.screen,
             complete:
-              b.results.length === 15 && g.stats.cleared === 15 && g.stats.shop === 15 && b.courtyards.length === 15,
+              b.results.length === 15 &&
+              g.stats.cleared === 15 &&
+              (pathMode === 'shop'
+                ? g.stats.shop === 15 && b.courtyards.length === 15
+                : g.journal.pages.slice(0, 14).every((info) => info.exit && !info.exit.market)),
             courtyards: b.courtyards,
             stages: b.results,
             stats: g.stats,
@@ -165,13 +337,16 @@ function advance({ shots, fast, tour }) {
             seconds: g.runTime,
             maxCombo: g.maxCombo,
             character: p.charId,
+            pathMode,
             tour,
             frameMode: fast ? 'fixed60' : 'browser',
             frames: b.frame,
             requestedLane: b.upper ? 'window' : 'rail',
             exam: g.hardExam,
             awakened: b.awakened,
-            keys: b.keys,
+            ...(touch
+              ? { touchEvents: b.samples, inputs: 'Chromium 844x390, simulated PointerEvent' }
+              : { keys: b.keys }),
           }
         : null,
     };
@@ -186,6 +361,10 @@ function advance({ shots, fast, tour }) {
       b.marks.add(key);
       return true;
     };
+    if (g.passage) {
+      step();
+      continue;
+    }
     if (g.screen === 'win') {
       if (g.winT < 1) {
         step();
@@ -253,44 +432,137 @@ function advance({ shots, fast, tour }) {
       step('', 'Escape');
       continue;
     }
+    // 沿地标控制真实角色，不用测试接口切图。主线计数与岔路挑战分开。
+    if (g.way) {
+      const a = g.way,
+        z = a.progress;
+      if (once(a.id)) return snap(a.id);
+      if (!z.lost && !z.won && a.elapsed < 42) {
+        if (a.id === 'clock') {
+          const e = a.rival;
+          if (e && !e.dead) {
+            if (p.en >= 100 && free) {
+              step('', 'r');
+              continue;
+            }
+            if (p.charId === 'gojo' && p.cd.purple <= 0 && free && d(e) < 520) {
+              step(move(e), 'o');
+              continue;
+            }
+            if (Math.abs(e.x - p.x) > 69 || Math.abs(e.z - p.z) > 22) {
+              step(move(e, 47, 8));
+              continue;
+            }
+            if ((e.x - p.x) * p.face < 0) {
+              step(e.x > p.x ? 'd' : 'a');
+              continue;
+            }
+            if (e.state === 'windup' && e.sd - e.st < 0.15 && free) step('k');
+            else step('', free || (p.state === 'attack' && !p.queued && p.st > 0.055) ? 'j' : '');
+            continue;
+          }
+        } else {
+          const node = a.def.items.find((c, i) => !z.got.includes(i));
+          if (node) {
+            const [x, z] = node;
+            if (a.id === 'bridge') step(move({ x, z }));
+            else if (Math.abs(p.x - x) > 70 || Math.abs(p.z - z) > 25) step(move({ x, z }, 43, 8));
+            else if ((x - p.x) * p.face < 0) step(x > p.x ? 'd' : 'a');
+            else step('', free ? 'j' : '');
+            continue;
+          }
+        }
+      }
+      if (once(a.id + '-reward')) return snap(a.id + '-reward');
+      const out = g.gates.find((q) => !q.back);
+      if (d(out) < 35 && free) step('', 'e');
+      else step(move(out));
+      continue;
+    }
     const scene = g.lesson;
     if (tour && scene && !g.cleared) {
       const s = scene;
       if ((st === 3 || st === 14) && !s.cartResult) {
         const c = s.cart;
-        if (!c || c.state === 'ready') {
+        if (!c) {
           step();
           continue;
         }
         const dx = (p.x - c.x) * c.dir;
         if (dx >= 0) {
-          if (dx < 167 && Math.abs(p.z - c.z) < 46 && free) step('', 'j');
-          else step(Math.abs(p.z - c.z) > 26 ? (p.z > c.z ? 'w' : 's') : '');
+          const lane = Math.abs(p.z - c.z) > 18 ? (p.z > c.z ? 'w' : 's') : '';
+          // 车速不同。第三关练反推，最后一道岗在首拳能打到轮子时才出拳。
+          if (c.state === 'ready' || lane) step(lane);
+          else if (st === 3 && dx < 141 && free) step('k');
+          else if (st === 14 && dx < 155 && free) step(c.dir < 0 ? 'd' : 'a', 'j');
+          else step();
           continue;
         }
       }
+      // 检查线不封住左右移动。近战站稳安全排以后，还需要处理贴身围攻。
+      const holdRow = () => {
+        if (p.charId !== 'liyijie') {
+          step();
+          return;
+        }
+        const inLane = active.filter((e) => Math.abs(e.z - p.z) < 41);
+        const foe = nearest(inLane),
+          reach = foe ? Math.abs(foe.x - p.x) : Infinity;
+        const incoming =
+          active.some((e) => e.state === 'windup' && e.sd - e.st < 0.19 && d(e) < 171) ||
+          g.projs.some((v) => !v.dead && v.owner === 'enemy' && d(v) < 63);
+        if (incoming && free && p.inv <= 0.03) {
+          step(p.state === 'guard' && p.guardPress <= 0 ? '' : 'k');
+          return;
+        }
+        if (reach < 86) {
+          const side = (foe.x - p.x) * p.face < 0 ? (foe.x < p.x ? 'a' : 'd') : '';
+          step(side, free || (p.state === 'attack' && p.st > 0.09 && !p.queued) ? 'j' : '');
+          return;
+        }
+        if (foe && reach < 242) step(foe.x < p.x ? 'a' : 'd');
+        else if (free && p.hp < p.maxHp - 38 && p.drinks.beer && (!active.length || d(nearest(active)) > 196))
+          step('', '1');
+        else step(s.step === 'approach' ? 'd' : '');
+      };
       // 预警即将结束时，先停止追敌，走到没有被标记的车道。
       const warning = s.waves.find((x) => !x.fired && !x.paper);
       if (warning) {
         const safe = warning.safeZ || (warning.z > 221 ? 111 : 350);
         if (once('alarm')) return snap('alarm');
         if (Math.abs(p.z - safe) > 15) {
-          step(p.z > safe ? 'w' : 's');
+          const dodge = free && warning.safeZ && Math.abs(p.z - safe) > 82 && p.dodgeCd <= 0;
+          const leap = free && warning.safeZ && warning.wind - warning.t < 0.23 && Math.abs(p.z - safe) > 64;
+          step(p.z > safe ? 'w' : 's', leap ? 'Space' : dodge ? 'l' : '');
           continue;
         }
-        if (warning.wind - warning.t < 0.66) {
-          step();
+        if (warning.safeZ || warning.wind - warning.t < 0.66) {
+          if (warning.safeZ) holdRow();
+          else step();
           continue;
         }
       }
-      if (st === 6 && p.x > 804 && p.x < 1920 && p.z < 251 && t < 65) {
+      // 倒计时刚出现时允许中断追敌，不在第一秒退回危险排或接不可取消的连招。
+      if (s.event === 'exam' && !warning && s.nextWave < 0.53 && s.nextWave > 0) {
+        holdRow();
+        continue;
+      }
+      // 从窗边靠前绕过课桌，不要走到蓝圈边缘再向后闪避。
+      const quiet = st === 6 && !s.alarmed && t < 65 && p.x > 724 && p.x < 1990;
+      if (quiet && p.z < 289) {
         step('s');
         continue;
       }
-      if (st === 9 && !s.alarmed && s.lamp?.exposure > 0.18) {
-        const escape = p.z > s.lamp.z ? 's' : 'w';
-        step(escape, p.dodgeCd <= 0 ? 'l' : '');
-        continue;
+      if (st === 9 && !s.alarmed && s.lamp) {
+        const beam = s.lamp;
+        const dx = p.x - beam.x,
+          dz = p.z - beam.z;
+        // 快要进入灯光时，先横穿到空的一边，避免在墙边一直向外走。
+        if (beam.exposure > 0 || (Math.abs(dx) < 161 && Math.abs(dz) < 87)) {
+          const dir = dz < 0 && p.z > 106 ? 'w' : dz >= 0 && p.z < 358 ? 's' : dx > 0 ? 'd' : 'a';
+          step(dir, free && p.dodgeCd <= 0 ? 'l' : '');
+          continue;
+        }
       }
       if (st === 11 && t < 90) {
         if (s.escort && !s.escort.arrived) {
@@ -331,7 +603,7 @@ function advance({ shots, fast, tour }) {
             ? p.z < zLane
               ? 's'
               : 'w'
-            : move({ x: scene.fork + 75, z: zLane }),
+            : move({ x: scene.fork + 75, z: zLane })
         );
         continue;
       }
@@ -402,7 +674,7 @@ function advance({ shots, fast, tour }) {
               ? s.medals.filter((m) => !m.got)
               : st === 7
                 ? s.valves.filter((v) => !v.dead)
-                : g.crates.filter((c) => !c.dead && c.type === 'files'),
+                : g.crates.filter((c) => !c.dead && c.type === 'files')
           );
           if (item) {
             if (st === 8) step(move(item));
@@ -425,6 +697,17 @@ function advance({ shots, fast, tour }) {
         step(move(chest));
         continue;
       }
+      if (pathMode !== 'shop') {
+        const routes = g.gates.filter((q) => !q.market);
+        const gate =
+          (pathMode === 'explore' && routes.find((q) => q.via || q.dir === 'left')) || routes.find((q) => !q.via);
+        if (!gate) throw Error('本关没有可用的场内出口 ' + st);
+        if (d(gate) < 38 && free) {
+          if (once('gate')) return snap('gate');
+          step('', 'e');
+        } else step(move(gate), d(gate) > 360 && p.dodgeCd <= 0 ? 'l' : '');
+        continue;
+      }
       const dst = g.shopTalked ? g.portal : g.shopNpc;
       if (d(dst) < 44 && free) {
         if (g.shopTalked && once('exit')) return snap('exit');
@@ -444,6 +727,36 @@ function advance({ shots, fast, tour }) {
     if (tour && scene?.event === 'radio' && scene.route === 'window' && scene.caught < 2) {
       const help = nearest(active.filter((e) => e.hallRole === 'backup'));
       if (help) target = help;
+    }
+    // 首领锁定方向后，先处理直拳和地面招。离开危险排以前不排入下一拳。
+    if (boss?.pat && ['windup', 'strike'].includes(boss.state)) {
+      const attack = boss.pat,
+        remaining = boss.state === 'windup' ? boss.sd - boss.st : -boss.st;
+      if (attack.kind === 'jab' && remaining < 0.61 && remaining > -0.31 && !attack.done) {
+        const dz = p.z - attack.z;
+        if (Math.abs(dz) < 76) {
+          const avoid = attack.z > 300 ? 'w' : attack.z < 147 ? 's' : dz > 0 ? 's' : 'w';
+          step(avoid, free && p.dodgeCd <= 0 && Math.abs(dz) < 60 ? 'l' : '');
+        } else if (remaining > 0) step();
+        else step('', p.state === 'idle' && p.hp < p.maxHp - 27 && p.drinks.beer ? '1' : '');
+        continue;
+      }
+      if (attack.kind === 'quake' && remaining < 0.64 && remaining > -0.18 && d(boss) < 290) {
+        if (remaining <= 0.345 && remaining > 0 && free) {
+          step('', 'Space');
+        } else if (!p.grounded && remaining < 0.14 && Math.abs(p.z - boss.z) < 55 && Math.abs(p.x - boss.x) < 101) {
+          step('', p.state === 'jump' ? 'j' : '');
+        } else if (remaining < 0 && p.grounded) {
+          step('', p.hp < p.maxHp - 25 && p.drinks.beer && free ? '1' : '');
+        } else step();
+        continue;
+      }
+      if (attack.kind === 'mark' && remaining > 0.04 && remaining < 0.56) {
+        const danger = attack.marks.some((q) => Math.abs(q.x - p.x) < 99 && Math.abs(q.z - p.z) < 70);
+        if (danger) step(p.z > 220 ? 'w' : 's', free && p.dodgeCd <= 0 ? 'l' : '');
+        else step();
+        continue;
+      }
     }
     const gojo = p.charId === 'gojo';
     if (free && p.hp < p.maxHp - 28 && p.drinks.beer > 0 && (gojo || !mob || d(mob) > 260)) {
@@ -505,8 +818,10 @@ function advance({ shots, fast, tour }) {
       if (free || (p.state === 'attack' && !p.queued && p.st > 0.055)) step('', 'j');
       else step();
     } else {
-      const dst = move(target, 48, 9);
-      step(dst, free && p.dodgeCd <= 0 && (dx > 220 || dz > 118) ? 'l' : '');
+      const quiet = tour && st === 6 && !scene?.alarmed && t < 65 && p.x > 724 && p.x < 1990;
+      const aim = quiet && target.z < 290 ? { x: target.x, z: 290 } : target;
+      const dst = move(aim, 48, 9);
+      step(dst, free && !quiet && p.dodgeCd <= 0 && (dx > 220 || dz > 118) ? 'l' : '');
     }
   }
   return {};
