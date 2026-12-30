@@ -49,6 +49,17 @@ async function verify(browser, touch) {
   await ui(() => RG3.titleBtn);
   await wait(() => RG3.active && RG3.G.screen === 'select');
   await shot('select');
+  if (!touch) {
+    await page.keyboard.press('h');
+    await wait(() => RG3.G.hardExam);
+  } else {
+    await ui(() => RG3.UI.examBtn);
+    await wait(() => RG3.G.hardExam);
+  }
+  await ui(() => RG3.UI.examBtn);
+  await wait(() => !RG3.G.hardExam);
+  assert.equal(await ev(() => RG3.G.screen), 'select');
+  console.log('PASS', name, '选择考试难度与恢复普通模式');
   await ui(() => RG3.UI.book);
   await wait(() => RG3.G.handbook && RG3.UI.bookLinks?.length);
   const book = (id) => ev((id) => RG3.UI.bookLinks.find((b) => b.id === id), id).then(click);
@@ -289,7 +300,7 @@ async function verify(browser, touch) {
     const gear = Object.keys(r.EQUIPS).sort((a, b) => r.itemSlots(b) - r.itemSlots(a));
     for (const id of gear.slice(0, 15)) r.test.giveEquip(id);
     const curses = Object.keys(r.SCROLLS).filter(
-      (id) => r.SCROLLS[id].evil && r.SCROLLS[id].cost && r.SCROLLS[id + '_c'],
+      (id) => r.SCROLLS[id].evil && r.SCROLLS[id].cost && r.SCROLLS[id + '_c']
     );
     for (let i = 0; i < 10; i++) r.test.giveScroll(curses[i % curses.length]);
     r.test.giveScroll('c_eraser');
@@ -403,7 +414,9 @@ async function verify(browser, touch) {
         if (g.crates.length !== count || g.map.loot.length !== count) bad.push('补给件数 ' + (i + 1));
         if (g.cleared || g.shopNpc || g.portal || g.bounds.x1 >= g.map.wx) bad.push('提前开放中庭 ' + (i + 1));
         const fixtures = r.test.th.fixtures();
-        const row = [...fixtures, ...g.mlNpcs.map((n) => ({ x: n.x, width: 76, art: n.id }))].sort((a, b) => a.x - b.x);
+        const row = [...fixtures, ...g.mlNpcs.map((n) => ({ x: n.x, width: 76, art: n.id }))].sort(
+          (a, b) => a.x - b.x
+        );
         let right = 0;
         for (const d of row) {
           if (!d.width || !Number.isFinite(d.x) || d.x - d.width / 2 < right + 6 || d.x + d.width / 2 > g.map.wx - 24)
@@ -502,7 +515,7 @@ async function verify(browser, touch) {
     await ev(() => {
       const { p, map, shopNpc, portal, bounds } = RG3.G;
       return p.x < map.wx && shopNpc.x > map.wx && portal.x > shopNpc.x && portal.x < bounds.x1;
-    }),
+    })
   );
   const walk = (to) =>
     ev((dest) => {
@@ -563,8 +576,186 @@ async function verify(browser, touch) {
       const g = RG3.G;
       return !g.shopNpc && !g.portal && !g.shopMemo && !g.shopTalked && !g.cleared && g.bounds.x1 === g.map.wx - 46;
     }),
-    '换关后场地和商店状态应复原',
+    '换关后场地和商店状态应复原'
   );
+  // 清场后使用真实按键或触摸指针过门。按住原来的方向，落脚后不用重新按下。
+  await wait(() => !RG3.G.passage);
+  await ev(() => {
+    const { test: t, G: g } = RG3;
+    t.start('liyijie');
+    t.allDead();
+    g.p.x = g.gates[0].x;
+    g.p.z = 228;
+    g.cam.x = g.p.x + 44;
+    for (let i = 0; i < 50; i++) RG3.update(1 / 60);
+  });
+  let release;
+  if (touch) {
+    const session = await page.context().newCDPSession(page),
+      box = await page.locator('#game').boundingBox();
+    const at = (x, y) => ({ id: 1, x: box.x + (x * box.width) / 1280, y: box.y + (y * box.height) / 720 });
+    const send = (type, ...touchPoints) => session.send('Input.dispatchTouchEvent', { type, touchPoints });
+    await send('touchStart', at(152, 576));
+    await send('touchMove', at(152, 509));
+    release = () => send('touchEnd');
+  } else {
+    await page.keyboard.down('w');
+    release = () => page.keyboard.up('w');
+  }
+  try {
+    await wait(() => RG3.G.way?.id === 'bridge' && RG3.G.passage?.dir === 'up');
+    await shot('stairs');
+    await wait(() => !RG3.G.passage && RG3.G.p.z < 260);
+  } finally {
+    await release();
+  }
+  await wait(() => RG3.G.p.state === 'idle' && !RG3.IN.joy.on);
+  await shot('bridge');
+  await ev(() => {
+    const { G: g } = RG3;
+    const d = g.gates[0];
+    g.p.x = d.x;
+    g.p.z = d.z;
+    RG3.draw(document.getElementById('game').width / 1280);
+  });
+  const prompt = () => RG3.UI.roadHits[0];
+  await wait(() => RG3.UI.roadHits?.length > 0);
+  await ui(prompt);
+  await wait(() => !RG3.G.way && !RG3.G.passage);
+  assert(await ev(() => RG3.G.stageIdx === 0 && RG3.G.cleared && RG3.G.stats.cleared === 1));
+  await ev(() => {
+    const { G: g } = RG3;
+    const d = g.gates.find((e) => e.dir === 'down');
+    g.p.x = d.x;
+    g.p.z = d.z;
+    g.cam.x = d.x + 44;
+    g.cam.z = 192;
+    RG3.draw(document.getElementById('game').width / 1280);
+  });
+  await wait(() => RG3.UI.roadHits?.[0]?.gate?.dir === 'down');
+  await ui(prompt);
+  await wait(() => RG3.G.stageIdx === 1 && !RG3.G.passage);
+  assert(await ev(() => !RG3.G.npcPanel && !RG3.G.shop && !RG3.G.handbook));
+  console.log('PASS', name, '按住方向跨层、点按返回与前排下楼');
+  if (!touch) {
+    const key = async (code) => {
+      await page.keyboard.press(code);
+      await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+    };
+    await ev(() => {
+      const t = RG3.test;
+      t.start('liyijie');
+      t.ml.tal.preset('full');
+      t.warpStage(4);
+      t.gold(1800);
+      for (const id of Object.keys(RG3.EQUIPS).slice(0, 14)) t.giveEquip(id);
+      for (const id of Object.keys(RG3.SCROLLS).slice(0, 13)) t.giveScroll(id);
+      t.shopOpen();
+    });
+    await wait(() => RG3.G.shop?.t > 0.1);
+    const clock = await ev(() => RG3.G.time);
+    await key('d');
+    await key('s');
+    await key('j');
+    assert.equal(await ev(() => RG3.G.shop.sel?.idx), 6);
+    assert.equal(await ev(() => RG3.G.p.gold), 1800);
+    const cost = await ev(() => RG3.G.shop.stock[6].price);
+    await key('j');
+    assert.equal(await ev(() => RG3.G.p.gold), 1800 - cost);
+    await key('a');
+    await key('a');
+    await key('j');
+    assert.equal(await ev(() => RG3.G.shop.sel?.mode), 'sell');
+    assert.equal(await ev(() => RG3.G.p.gold), 1800 - cost);
+    await key('j');
+    assert((await ev(() => RG3.G.p.gold)) > 1800 - cost);
+    await key('c');
+    await key('ArrowDown');
+    await key('j');
+    assert.equal(await ev(() => RG3.G.craftSel), 1);
+    await key('c');
+    await key('d');
+    await key('j');
+    assert.equal(await ev(() => RG3.G.bagSel), 1);
+    await key('Tab');
+    await key('Shift+Tab');
+    assert.equal(await ev(() => RG3.G.time), clock);
+    await key('Escape');
+    await ev(() => {
+      const t = RG3.test;
+      t.warpStage(1);
+      t.gold(220);
+      t.npc.open('wenju');
+    });
+    await wait(() => !!RG3.G.npcPanel);
+    await key('s');
+    await key('j');
+    await key('j');
+    assert.equal(await ev(() => RG3.G.p.gold), 175);
+    await key('e');
+    await ev(() => RG3.test.npc.open('dacongming'));
+    await wait(() => RG3.UI.npcPages?.length > 0);
+    const nth = await ev(() => RG3.G.p.equips[4].id);
+    await key('d');
+    await key('j');
+    assert.equal(await ev(() => RG3.G.p.dcDeposit?.inst.id), nth);
+    await key('Escape');
+    await ev(() => RG3.test.warpStage(3));
+    assert.equal(await ev(() => !!RG3.G.p.dcDeposit), false);
+    await ev(() => {
+      const t = RG3.test;
+      t.warpStage(14);
+      t.npc.open('dacongming');
+    });
+    await key('j');
+    assert.equal(await ev(() => !!RG3.G.p.dcDeposit), false, '终关不受理来不及归还的寄存');
+    console.log('PASS 键盘货架买卖、合成台、背包焦点、跨页寄存与按期返还');
+  }
+  await ev(() => {
+    const { G: g, test: t } = RG3;
+    t.start('liyijie');
+    t.warpStage(9);
+    g.boss.entry = 0;
+    Object.assign(g.boss, { x: 840, z: 232, face: -1 });
+    Object.assign(g.p, { x: 677, z: 232, hp: 1, retake: 0, inv: 0, iframe: 0 });
+    t.mlb.cast('quake');
+  });
+  await wait(() => RG3.G.screen === 'dead' && RG3.G.deadT > 0.53);
+  await shot('retry');
+  if (touch) await ui(() => RG3.UI.book);
+  else await page.keyboard.press('m');
+  await wait(() => RG3.G.handbook?.mob === 11 && RG3.G.handbook?.sample === 1 && RG3.G.handbook?.tab === 1);
+  await book('contact');
+  assert(await ev(() => RG3.G.handbook.frozen));
+  const stopped = await ev(() => [RG3.G.runTime, RG3.G.deadT]);
+  await shot('final-hit');
+  if (touch) await book('close');
+  else {
+    await page.keyboard.press('Tab');
+    await wait(() => RG3.G.handbook?.tab === 0);
+    await page.keyboard.press('Escape');
+  }
+  await wait(() => !RG3.G.handbook && RG3.G.screen === 'dead');
+  assert.equal(await ev(() => RG3.G.runTime), stopped[0]);
+  if (touch) await ui(() => RG3.UI.deadRetry);
+  else await page.keyboard.press('Enter');
+  await wait(() => RG3.G.screen === 'play' && RG3.G.visit.retries === 1);
+  assert(await ev(() => RG3.G.stageIdx === 9 && RG3.G.p.hp === RG3.G.p.maxHp && !RG3.G.lastBlow));
+  if (!touch) {
+    await page.keyboard.press('p');
+    await wait(() => RG3.G.paused);
+    await page.keyboard.press('Tab');
+    await wait(() => RG3.G.pauseChoice === 1);
+    await page.keyboard.press('Enter');
+    await wait(() => !RG3.G.paused && RG3.G.visit.retries === 2);
+    await page.keyboard.press('p');
+    await wait(() => RG3.G.paused);
+    await page.keyboard.press('Shift+Tab');
+    await wait(() => RG3.G.pauseChoice === 2);
+    await page.keyboard.press('Escape');
+    await wait(() => !RG3.G.paused && RG3.active);
+  }
+  console.log('PASS', name, '留堂页复习致命招式、跳到出手帧、返回并重试原关');
   await page.close();
   console.log('PASS', name, '过楼门、中庭进店、折返回室内、再进店、经传送点换关');
 }

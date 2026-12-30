@@ -250,7 +250,7 @@ async function main() {
     });
     assert(
       defense.broken && defense.shield > defense.now && defense.now > 0 && defense.counters === 1,
-      JSON.stringify(defense),
+      JSON.stringify(defense)
     );
     console.log('PASS 值周生正面挡拳、破防与护盾独立结算');
     const swing = await ev(() => {
@@ -385,7 +385,9 @@ async function main() {
         window.outerStore = g.shopNpc;
         window.outerPortal = g.portal;
         t.tap('act');
-        tick(40);
+        tick();
+        if (g.passage?.kind !== 'annex') throw Error('暗门进入缺少过渡');
+        until(() => !g.passage, 65);
         if (!g.annex || g.shopNpc || g.portal) throw Error('暗室与走廊没有隔离');
         walkTo(647, 267);
         tick(57);
@@ -403,7 +405,9 @@ async function main() {
       const returned = await ev(() => {
         walkTo(1108, 262);
         t.tap('act');
-        tick(38);
+        tick();
+        if (g.passage?.kind !== 'annex') throw Error('暗门退出缺少过渡');
+        until(() => !g.passage, 60);
         if (
           g.lootChests !== window.outerChests ||
           g.crates !== window.outerBoxes ||
@@ -618,7 +622,9 @@ async function main() {
         if (!box) throw Error('门口缺少交互提示');
         r.IN.click = { x: box.x + box.w / 2, y: box.y + box.h / 2 };
         r.IN.j.click = true;
-        tick(30);
+        tick();
+        until(() => !g.passage, 65);
+        tick(6);
         frame();
       };
       tapArea(r.UI.annexPrompt);
@@ -642,6 +648,251 @@ async function main() {
     });
     assert.deepEqual(shop, { memo: true, sold: true, rooms: [4], visits: 1 });
     console.log('PASS 暗门点按、未领奖重进与本关已售货架保留');
+    // 同一关的场内出口和中庭出口都要可达。只用测试入口布置清场状态，触发由输入完成。
+    await ev(() => {
+      window.readyExit = (n) => {
+        start(n);
+        if (g.boss) {
+          t.kill(g.boss);
+          tick(66);
+          if (!g.cleared) t.clear();
+        } else t.allDead();
+        tick(42);
+        frame();
+      };
+      window.placeAtGate = (e, x = e.x, z = e.z) => {
+        g.p.x = x;
+        g.p.z = z;
+        g.p.vx = g.p.vz = 0;
+        g.p.state = 'idle';
+        g.p.h = 0;
+        g.p.grounded = true;
+        g.cam.x = Math.min(g.cb.camXMax, Math.max(g.cb.camXMin, x + 44));
+        tick(5);
+        frame();
+      };
+      window.pass = (e) => {
+        placeAtGate(e);
+        t.tap('act');
+        tick();
+        if (g.screen !== 'win' && !g.passage) throw Error('出口未触发 ' + [g.stageIdx + 1, e.name]);
+        until(() => !g.passage, 155);
+        frame();
+      };
+    });
+    const paths = await ev(() => {
+      const counts = { up: 0, down: 0, left: 0, right: 0 },
+        routeRooms = [];
+      for (let n = 1; n <= 15; n++) {
+        readyExit(n);
+        const total = g.gates.length;
+        if (total < 2 || g.gates.filter((q) => q.market).length !== 1) throw Error('必须同时有场内和中庭出口 ' + n);
+        for (let i = 0; i < total; i++) {
+          if (i) readyExit(n);
+          const e = g.gates[i];
+          if (e.x < g.bounds.x0 || e.x > g.bounds.x1 || e.z < g.bounds.z0 * 0.6 || e.z > g.bounds.z1 * 0.6)
+            throw Error('出口在可走范围之外');
+          counts[e.dir]++;
+          placeAtGate(e);
+          t.tap('act');
+          tick();
+          if (n === 15) {
+            if (g.screen !== 'win') throw Error('最后一关没有进入结算');
+            const clock = g.runTime;
+            tick(30);
+            frame();
+            if (g.runTime !== clock) throw Error('结算计时未停');
+            continue;
+          }
+          if (!g.passage || g.passage.dir !== e.dir) throw Error('出入口方向不符 ' + [n, e.name]);
+          const time = g.time,
+            clock = g.runTime,
+            entry = g.boss?.entry,
+            life = g.p.hp;
+          let frames = 0;
+          const chapter = !e.via && [5, 10].includes(n),
+            stairs = ['up', 'down'].includes(e.dir);
+          const expected = (stairs ? (e.dir === 'up' ? 1.54 : 1.5) : 1.38) + (chapter ? 0.76 : 0);
+          if (!!g.passage.chapter !== chapter) throw Error('章名时机有误 ' + n);
+          const sentries = g.enemies.filter((e) => e.noticeIn);
+          const initial = sentries.map((e) => [e.x, e.z, e.noticeIn]);
+          while (g.passage && frames < 150) {
+            if (frames % 4 === 0) t.tap('act');
+            if (frames === 7) t.tap('bag');
+            if (frames === 13) t.tap('guide');
+            tick();
+            if (frames % 8 === 0) frame();
+            if (
+              g.runTime !== clock ||
+              g.time !== time ||
+              g.boss?.entry !== entry ||
+              g.p.hp !== life ||
+              g.spawnMarks.length
+            )
+              throw Error('过场中推进了计时、战斗或首领动作 ' + n);
+            frames++;
+          }
+          if (sentries.some((e, k) => e.x !== initial[k][0] || e.z !== initial[k][1] || e.noticeIn !== initial[k][2]))
+            throw Error('前排提前行动 ' + n);
+          if (Math.abs(frames - expected * 60) > 1) throw Error('实际用时与出口节奏不符 ' + [n, frames, expected]);
+          if (g.passage || frames < 75 || g.bagOpen || g.npcPanel || g.handbook || g.shop)
+            throw Error('输入穿透或转场未完成');
+          if (e.via) {
+            if (g.way?.id !== e.via || g.portal || g.shopNpc || g.stageIdx !== n - 1) throw Error('岔道错误');
+            routeRooms.push(e.via);
+            pass(g.gates.find((q) => !q.back));
+          }
+          if (g.stageIdx !== n || g.cleared || g.stats.cleared !== 1) throw Error('重复计奖或跳关 ' + n);
+          if (e.dir === 'left' && (!g.boss || g.boss.x >= g.p.x || g.p.face !== -1))
+            throw Error('西门人物没有从右侧进场');
+          tick(4);
+          frame();
+        }
+      }
+      return { counts, routeRooms };
+    });
+    assert.deepEqual(paths.routeRooms, ['bridge', 'rain', 'clock']);
+    assert(Object.values(paths.counts).every((n) => n > 0));
+    console.log('PASS 15 关的四向出口、时间冻结、连按拦截、西门入场及结算', paths.counts);
+
+    const alt = await ev(() => {
+      readyExit(1);
+      const back = g.gates[0],
+        cr = g.crates,
+        store = g.shopNpc;
+      const open = () => pass(g.gates.find((e) => e.via));
+      const out = () => pass(g.gates.find((e) => !e.back));
+      const leave = () => pass(g.gates.find((e) => e.back));
+      open();
+      const a = g.way;
+      for (const [x, z] of a.def.items) walkTo(x, z);
+      if (!g.journal.craneReady || !a.progress.won) throw Error('天桥纸鹤未收齐');
+      leave();
+      if (g.gates[0] !== back || g.crates !== cr || store !== g.shopNpc) throw Error('折返后场地重置');
+      open();
+      if (g.way.progress.got.length !== 3) throw Error('重入天桥丢失进度');
+      out();
+      const hp = g.p.hp;
+      if (!g.craneShield || t.hurt(10).hp !== hp || t.hurt(10).hp >= hp) throw Error('纸鹤只应挡一次伤害');
+      readyExit(5);
+      open();
+      g.p.en = 0;
+      const cash = g.p.gold;
+      for (const [x, z] of g.way.def.items) {
+        walkTo(x + 53, z);
+        g.p.face = -1;
+        t.tap('atk');
+        tick(34);
+      }
+      if (!g.way.progress.won || g.p.en < 50 || g.p.gold < cash + 30) throw Error('车棚点灯未结算');
+      const gold = g.p.gold;
+      leave();
+      open();
+      if (g.p.gold !== gold || !g.way.progress.won) throw Error('车棚奖励重复');
+      out();
+      readyExit(10);
+      open();
+      const hp0 = g.p.hp,
+        spare = g.p.retake || 0;
+      const towerPixels = () => {
+        frame();
+        const c = cv.getContext('2d'),
+          zoom = cv.width / 1280;
+        const y = Math.round((356 - g.cam.z + 7) * zoom);
+        return [-46, 0, 46]
+          .map((offset) => {
+            const x = Math.round((640 + 800 - g.cam.x + offset) * zoom);
+            const [r, gc, b] = c.getImageData(x, y, 1, 1).data;
+            return gc > 136 ? (gc > r + 30 ? 'won' : 'lit') : 'off';
+          })
+          .join(' ');
+      };
+      if (towerPixels() !== 'lit lit lit') throw Error('切磋初始灯错误 ' + towerPixels());
+      for (let n = 0; n < 3; n++) {
+        t.hurt(40);
+        if (towerPixels() !== ['lit lit off', 'lit off off', 'off off off'][n])
+          throw Error('切磋灯与失手次数不符 ' + towerPixels());
+      }
+      tick(8);
+      frame();
+      if (!g.way.progress.lost || g.p.hp !== hp0 || g.p.dead || g.enemies.length)
+        throw Error('切磋失败不能扣血或卡关');
+      leave();
+      open();
+      if (towerPixels() !== 'off off off') throw Error('切磋失败重入天台亮灯错误');
+      if (g.way.rival || g.p.retake !== spare) throw Error('切磋失败后可重复领奖');
+      out();
+      readyExit(10);
+      open();
+      const v = g.p.retake || 0;
+      t.kill(g.way.rival);
+      tick(12);
+      if (g.p.retake !== v + 1) throw Error('切磋胜利未拿到补考');
+      leave();
+      open();
+      if (towerPixels() !== 'won won won') throw Error('切磋获胜重入天台亮灯错误 ' + towerPixels());
+      out();
+      return { spare: g.p.retake - v, stage: g.stageIdx };
+    });
+    assert.deepEqual(alt, { spare: 1, stage: 10 });
+    console.log('PASS 纸鹤护身、点灯、切磋胜负与折返不重复发奖');
+    const holds = await ev(() => {
+      readyExit(2);
+      const gate = g.gates[0];
+      placeAtGate(gate);
+      t.press('up');
+      tick(7);
+      t.release('up');
+      tick(5);
+      if (g.passage || gate.charge > 0) throw Error('短按误入或未取消');
+      t.press('up');
+      until(() => !!g.passage, 42);
+      const entryZ = g.p.z;
+      until(() => !g.passage, 103);
+      tick(4);
+      t.release('up');
+      if (g.p.z >= entryZ) throw Error('过门后丢失方向');
+      readyExit(3);
+      placeAtGate(g.gates[0]);
+      t.press('down');
+      until(() => !!g.passage);
+      t.release('down');
+      until(() => g.transition < 0.07, 99);
+      t.tap('jump');
+      tick();
+      until(() => !g.passage);
+      tick(3);
+      if (g.p.h < 1) throw Error('落脚前的短按丢失');
+      readyExit(4);
+      const west = g.gates.find((e) => e.dir === 'left');
+      placeAtGate(west);
+      t.press('left');
+      until(() => !!g.passage);
+      t.release('left');
+      t.tap('pause');
+      tick();
+      until(() => !g.passage, 103);
+      const paused = g.paused;
+      t.tap('pause');
+      tick();
+      return { paused, stage: g.stageIdx };
+    });
+    assert.deepEqual(holds, { paused: true, stage: 4 });
+    console.log('PASS 方向长按、松手取消、落脚动作缓冲和过场暂停');
+    await p.emulateMedia({ reducedMotion: 'reduce' });
+    const reduced = await ev(() => {
+      readyExit(1);
+      placeAtGate(g.portal);
+      t.tap('act');
+      tick();
+      const type = g.passage?.kind;
+      tick(6);
+      frame();
+      tick(15);
+      return type === 'fade' && g.stageIdx === 1 && !g.passage;
+    });
+    assert(reduced, '减少动态效果应使用短淡化');
+    console.log('PASS 系统减少动态效果');
     assert.deepEqual(errors, []);
     console.log('PASS no runtime, console or network errors');
   } finally {
