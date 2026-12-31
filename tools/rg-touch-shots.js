@@ -30,13 +30,14 @@ if (!fs.existsSync(OUT)) fs.mkdirSync(OUT, { recursive: true });
   };
   await shot('mob-01-title');
   // 操作说明（触屏版文案）
-  await tapLogical(526, 558); await wait(500);
+  const tapRect = b => tapLogical(b.x + b.w / 2, b.y + b.h / 2);
+  await tapRect(await ev(() => TITLE_UI.controlsBtn)); await wait(500);
   console.log('controls modal:', await ev(() => game.titleModal));
   await shot('mob-01b-controls');
-  await tapLogical(640, 551); await wait(400);
-  // 点「轮回校园」主按钮
-  await tapLogical(640, 370); await wait(600);
-  console.log('after tap main:', await ev(() => ({ modal: game.titleModal, state: game.state })));
+  await tapRect(await ev(() => CONTROLS_MODAL_UI.okBtn)); await wait(400);
+  // 点「经典横版」
+  await tapRect(await ev(() => TITLE_UI.classicBtn)); await wait(600);
+  console.log('after tap classic:', await ev(() => ({ modal: game.titleModal, state: game.state })));
   await shot('mob-02-title-modal');
   const hits = await ev(() => window.__rg ? window.__rg.hits().map(h => ({ fn: h.fn, a: h.a, x: h.x, y: h.y, w: h.w, h: h.h })) : []);
   console.log('hits:', JSON.stringify(hits.slice(0, 6)));

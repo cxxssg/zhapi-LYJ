@@ -38,8 +38,8 @@ async function runBootFlow(browser, opts) {
   const btn = await page.evaluate(() => { const r = canvas.getBoundingClientRect(); const b = TITLE_UI.mainBtn; return { x: r.left + (b.x + b.w / 2) / 1280 * r.width, y: r.top + (b.y + b.h / 2) / 720 * r.height }; });
   await page.mouse.click(btn.x, btn.y);
   await sleep(200);
-  const afterClick = await page.evaluate(() => ({ modal: window.__xkbz.game.titleModal, ready: window.__xkbz.bootInfo().ready }));
-  chk('[' + label + '] 加载期间点击标题按钮位置不生效', afterClick.modal === null && afterClick.ready === false, afterClick);
+  const afterClick = await page.evaluate(() => ({ inRG3: RG3.active, modal: window.__xkbz.game.titleModal, ready: window.__xkbz.bootInfo().ready }));
+  chk('[' + label + '] 加载期间点击标题按钮位置不生效', !afterClick.inRG3 && afterClick.modal === null && afterClick.ready === false, afterClick);
   await page.screenshot({ path: path.join(OUT, prefix + '-01-loading-early.png') });
 
   let last = -1, mono = true, capMid = false, cap100 = false, ready = false, sawSprites = false, sawDone = false;
@@ -78,12 +78,21 @@ async function runBootFlow(browser, opts) {
   chk('[' + label + '] 零外部网络请求（不再下载 three.js / VRM，纯离线秒开）', netReqs.length === 0, netReqs.slice(0, 5));
   chk('[' + label + '] 无 console / page 报错（忽略 favicon 404）', errors.filter(e => !/favicon/.test(e) && !/Failed to load resource.*404/.test(e)).length === 0, errors);
 
-  // 主菜单可交互：点击「轮回校园」主按钮应打开难度选择
+  // 两种模式只在加载完成后响应各自的入口。
   await page.mouse.click(btn.x, btn.y);
-  await sleep(450);
-  const modal = await page.evaluate(() => ({ modal: window.__xkbz.game.titleModal, hits: window.__rg ? window.__rg.hits().map(h => h.fn) : [] }));
-  chk('[' + label + '] 加载完后主菜单「轮回校园」可点击进入', modal.modal === 'rogue' && modal.hits.includes('t_start'), { modal: modal.modal, hits: modal.hits.slice(0, 6) });
-  await page.screenshot({ path: path.join(OUT, prefix + '-05-title-rogue.png') });
+  await page.waitForFunction(() => RG3.active && RG3.G.screen === 'select');
+  chk('[' + label + '] 黄色主入口打开 2.5D 选人', await page.evaluate(() => !game.titleModal && RG3.active));
+  await page.screenshot({ path: path.join(OUT, prefix + '-05-title-rg3.png') });
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => !RG3.active && !game.titleModal);
+  const classic = await page.evaluate(() => {
+    const r = canvas.getBoundingClientRect(), b = TITLE_UI.classicBtn;
+    return { x: r.left + (b.x + b.w / 2) / 1280 * r.width, y: r.top + (b.y + b.h / 2) / 720 * r.height };
+  });
+  await page.mouse.click(classic.x, classic.y);
+  await page.waitForFunction(() => game.titleModal === 'rogue' && __rg.hits().some(h => h.fn === 't_start'));
+  chk('[' + label + '] 经典横版打开难度选择', await page.evaluate(() => !RG3.active && game.titleModal === 'rogue'));
+  await page.screenshot({ path: path.join(OUT, prefix + '-06-title-rogue.png') });
   await ctx.close();
   return { samples, loadSec };
 }
