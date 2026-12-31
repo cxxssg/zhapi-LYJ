@@ -259,7 +259,7 @@
 <body>
 <div id="wrap">
   <canvas id="game" width="1280" height="720" tabindex="0"
-    aria-label="下课别走！按 2 开始 2.5D 轮回闯关，WASD 走位，空格跳跃。按回车进入经典模式，A、D 移动，W 跳跃。"></canvas>
+    aria-label="下课别走！按回车或 2 进入 2.5D 轮回闯关，WASD 走位，空格跳跃。按 1 进入经典横版，A、D 移动，W 跳跃。"></canvas>
   <!-- v0.9.4：手机触屏虚拟按键（仅触屏设备显示） -->
   <div id="pad" aria-hidden="true">
     <div id="joyZone" aria-label="虚拟摇杆：左右滑动移动，上推跳跃，下推拾取">
@@ -1592,7 +1592,7 @@ const KEY_ACTIONS = {
   KeyP: 'pause',
   Escape: 'cancel',
   KeyM: 'mute',
-  Enter: 'confirm',
+  Enter: 'confirm', NumpadEnter: 'confirm',
   KeyZ: 'gear1', KeyX: 'gear2', KeyC: 'gear3',
   Digit1: 'opt1', Digit2: 'opt2', Digit3: 'opt3',
   Numpad1: 'opt1', Numpad2: 'opt2', Numpad3: 'opt3',
@@ -10743,10 +10743,10 @@ const TITLE_PREVIEW_POSES = [
   { state: 'idle', label: '金门高粱 · 燃眼', stateTime: 0.4, stateDur: 1, comboIndex: 0, forceExpr: 'kaoliang' }
 ];
 const TITLE_UI = {
-  // 首页只保留「轮回校园」一个主入口（原「开始课间」经典模式入口已下线）
-  mainBtn: { x: 452, y: 318, w: 376, h: 104 },
-  rosterBtn: { x: 452, y: 440, w: 376, h: 76 },
-  controlsBtn: { x: 470, y: 540, w: 112, h: 36 },
+  mainBtn: { x: 422, y: 318, w: 436, h: 102 },
+  classicBtn: { x: 422, y: 452, w: 436, h: 82 },
+  rosterBtn: { x: 422, y: 534, w: 268, h: 76 },
+  controlsBtn: { x: 690, y: 534, w: 168, h: 76 },
   previewArea: { x: 965, y: 310, w: 260, h: 375 }
 };
 const ROSTER_MODAL_UI = {
@@ -10832,7 +10832,7 @@ function drawRosterModal(t) {
   inkRoundRect(bx.x, bx.y, bx.w, bx.h, 18, '#fbf7ec', INK, 4.2);
 
   // 顶部标题栏
-  text('选择角色与换装', bx.x + bx.w / 2, bx.y + 34, 30, INK, 'center', '"KaiTi","Microsoft YaHei",serif', '900', 'middle');
+  text('经典横版 · 选人换装', bx.x + bx.w / 2, bx.y + 34, 30, INK, 'center', '"KaiTi","Microsoft YaHei",serif', '900', 'middle');
   inkLine(bx.x + 24, bx.y + 62, bx.x + bx.w - 24, bx.y + 62, 2.2, 'rgba(38,34,31,.2)');
 
   // 右上角关闭按钮
@@ -11035,7 +11035,7 @@ function drawControlsModal(t) {
   ctx.fillRect(0, 0, W, H);
   inkRoundRect(bx.x + 8, bx.y + 10, bx.w, bx.h, 18, 'rgba(0,0,0,.3)', null);
   inkRoundRect(bx.x, bx.y, bx.w, bx.h, 18, '#fbf7ec', INK, 4);
-  text('操作说明与机制速览', bx.x + bx.w / 2, bx.y + 36, 30, INK, 'center', '"KaiTi","Microsoft YaHei",serif', '900', 'middle');
+  text('经典横版 · 操作说明', bx.x + bx.w / 2, bx.y + 36, 30, INK, 'center', '"KaiTi","Microsoft YaHei",serif', '900', 'middle');
   inkLine(bx.x + 26, bx.y + 66, bx.x + bx.w - 26, bx.y + 66, 2.2, 'rgba(38,34,31,.2)');
 
   const cb = CONTROLS_MODAL_UI.closeBtn;
@@ -11076,6 +11076,89 @@ function drawControlsModal(t) {
   inkRoundRect(ok.x, ok.y, ok.w, ok.h, 12, hovOk ? '#ffe26a' : YELLOW, hovOk ? RED : INK, 3.2);
   text('知道了', ok.x + ok.w / 2, ok.y + ok.h / 2 + 1, 22, INK, 'center', '"KaiTi","Microsoft YaHei",serif', '900', 'middle');
   ctx.restore();
+}
+
+// 两个模式共用首页布局。入口的绘制、悬停和点按均使用 TITLE_UI 的逻辑坐标。
+function drawTitleMode(b, primary) {
+  const hot = !game.titleModal && pointInRect(input.mouse, b);
+  const face = primary ? INK : '#fff2d1';
+  const accent = primary ? '#44290f' : '#ffd57a';
+  const font = '"PingFang SC","Microsoft YaHei",sans-serif';
+  const cx = b.x + b.w / 2, cy = b.y + b.h / 2;
+  const fill = ctx.createLinearGradient(0, b.y, 0, b.y + b.h);
+  fill.addColorStop(0, primary ? (hot ? '#ffed98' : '#ffdf6a') : (hot ? '#444765' : '#343750'));
+  fill.addColorStop(1, primary ? (hot ? '#ffce48' : '#ffc537') : (hot ? '#33384e' : '#202239'));
+  ctx.save();
+  if (primary) {
+    inkRoundRect(b.x + 3, b.y + 10, b.w, b.h, 17, '#211c276b', null);
+    inkRoundRect(b.x, b.y + 6, b.w, b.h, 17, '#bb7615', INK, 3);
+  }
+  const r = primary ? 17 : 13;
+  inkRoundRect(b.x, b.y, b.w, b.h, r, fill, INK, 3);
+  inkRoundRect(b.x + 6, b.y + 6, b.w - 12, b.h - 12, r - 5, null,
+    primary ? '#fff7cda6' : (hot ? '#ffdb89' : '#c1af91'), 1.6);
+
+  // 在触屏设备上让出键帽的空间，保留两种不同的跳跃操作。
+  const titleX = cx + (TOUCH_UI ? 0 : 12);
+  const label = primary ? '2.5D 轮回闯关' : '经典横版';
+  const sub = primary
+    ? (TOUCH_UI ? '15 关  ·  摇杆走位，点按跳跃' : '15 关  ·  WASD 走位，空格跳跃')
+    : (TOUCH_UI ? '14 轮  ·  左右移动，摇杆上推跳跃' : '14 轮  ·  A / D 移动，W 跳跃');
+  text(label, titleX, cy - 12, primary ? 36 : 28, face, 'center', undefined, '900', 'middle');
+  text(sub, titleX, cy + (primary ? 23 : 17), primary ? 16 : 15,
+    primary ? '#513315' : '#f4e3c4', 'center', font, '700', 'middle');
+  if (!TOUCH_UI) {
+    const w = primary ? 61 : 36, h = primary ? 34 : 31;
+    const x = b.x + 49, key = primary ? 'Enter' : '1';
+    inkRoundRect(x - w / 2, cy - h / 2 + 3, w, h, 7, primary ? '#a46a1d' : '#141523', null);
+    inkRoundRect(x - w / 2, cy - h / 2, w, h, 7, primary ? '#38291f' : '#ffce69', INK, 1.8);
+    text(key, x, cy, primary ? 17 : 20, primary ? '#ffe8a5' : '#272134', 'center', font, '900', 'middle');
+  }
+  const drift = hot ? 3 : 0;
+  for (let j = 0; j < (primary ? 2 : 1); j++) {
+    const x = b.x + b.w - 40 - j * 12 + drift, a = primary ? 10 : 8;
+    ctx.globalAlpha = j ? .55 : 1;
+    inkLine(x, cy - a, x + a, cy, primary ? 5 : 4, accent);
+    inkLine(x + a, cy, x, cy + a, primary ? 5 : 4, accent);
+  }
+  ctx.restore();
+}
+
+function drawTitleChoices(selChar, selSkin) {
+  const { classicBtn, rosterBtn, controlsBtn } = TITLE_UI;
+  if (window.RG3) RG3.drawTitleBtn();
+
+  // 选人换装、说明和轮回点数都属于经典横版，放在同一张卡片里。
+  const { x, y, w } = classicBtn;
+  const bottom = rosterBtn.y + rosterBtn.h;
+  const paper = '#fff5df', muted = '#755d43';
+  const font = '"PingFang SC","Microsoft YaHei",sans-serif';
+  inkRoundRect(x + 3, y + 7, w, bottom + 42 - y, 14, '#271d2870', null);
+  inkRoundRect(x, y, w, bottom + 42 - y, 14, paper, INK, 3);
+  drawTitleMode(classicBtn, false);
+  const rowY = rosterBtn.y + rosterBtn.h / 2;
+  for (const b of [rosterBtn, controlsBtn]) {
+    if (!game.titleModal && pointInRect(input.mouse, b)) {
+      inkRoundRect(b.x + 5, b.y + 5, b.w - 10, b.h - 10, 8, '#ffe5af', null);
+    }
+  }
+  const hoverRoster = !game.titleModal && pointInRect(input.mouse, rosterBtn);
+  const hoverHelp = !game.titleModal && pointInRect(input.mouse, controlsBtn);
+  drawCharAvatarLogo(x + 41, rowY, 23, {
+    charId: selChar.id, skinId: selSkin ? selSkin.id : 'chibi_comic', expr: 'neutral',
+    ringColor: hoverRoster ? RED : INK, ringWidth: 2.4
+  });
+  text('选人 / 换装', x + 76, rowY - 10, 19, hoverRoster ? RED : INK, 'left', font, '850', 'middle');
+  text(selChar.name + ' · ' + (selSkin ? selSkin.name : '默认'), x + 76, rowY + 13,
+    14, muted, 'left', font, '600', 'middle');
+  inkLine(controlsBtn.x, rowY - 19, controlsBtn.x, rowY + 19, 1.4, '#a08b6d80');
+  const helpX = controlsBtn.x + controlsBtn.w / 2;
+  text('操作说明', helpX, rowY - 1, 18, hoverHelp ? RED : INK, 'center', font, '800', 'middle');
+  inkLine(helpX - 36, rowY + 15, helpX + 36, rowY + 15, 1.6, hoverHelp ? RED : '#a28b69');
+  inkLine(x + 18, bottom, x + w - 18, bottom, 1.5, '#a08b6d80');
+  const profile = ROG.prof || (ROG.prof = rgLoadProfile());
+  const record = '轮回点数 ' + (profile.points | 0) + '    ·    最佳 ' + (profile.bestStars | 0) + ' ★';
+  text(record, x + w / 2, bottom + 20, 15, muted, 'center', font, '700', 'middle');
 }
 
 function drawTitleScene(t) {
@@ -11197,53 +11280,7 @@ function drawTitleScene(t) {
   text('李艺洁的课间生存战', W / 2, ry + rh / 2 + 1, 27, INK, 'center', '"KaiTi","Microsoft YaHei",serif', '900', 'middle');
   ctx.restore();
 
-  // 居中交互堆叠：1) 「轮回校园」唯一主入口  2) 选人/换装入口  3) 操作说明 · 轮回战绩
-  const sb = TITLE_UI.mainBtn;
-  const hoverStart = !game.titleModal && pointInRect(input.mouse, sb);
-  const canStart = !!BOOT.ready;
-  const pu = 1 + (hoverStart ? 0.03 : 0.012 * Math.sin(t * 4.8));
-  ctx.save();
-  ctx.translate(sb.x + sb.w / 2, sb.y + sb.h / 2);
-  ctx.scale(pu, pu);
-  // 主按钮三层立体：投影 → 深色底边（厚度）→ 亮面 + 内高光线
-  inkRoundRect(-sb.w / 2 + 5, -sb.h / 2 + 9, sb.w, sb.h, 18, 'rgba(38,34,31,.28)', null);
-  inkRoundRect(-sb.w / 2, -sb.h / 2 + 7, sb.w, sb.h, 18, hoverStart ? '#a8760a' : '#b9880f', null);
-  inkRoundRect(-sb.w / 2, -sb.h / 2 + (hoverStart ? 1 : 0), sb.w, sb.h, 18, hoverStart ? '#ffe27a' : '#f4c63e', INK, 3.4);
-  inkRoundRect(-sb.w / 2 + 7, -sb.h / 2 + 6, sb.w - 14, sb.h - 13, 12, null, 'rgba(255,255,255,.42)', 1.6);
-  text(canStart ? '轮回校园' : '加载中…', 0, -12, 42, INK, 'center', '"KaiTi","STKaiti","Kaiti SC","Microsoft YaHei",serif', '900', 'middle');
-  text(canStart ? (TOUCH_UI ? '经典横版   /   14 轮   /   摇杆上推跳跃' : '经典横版   /   14 轮   /   左右移动，W 跳跃') : '正在布置校园…', 0, 27, 13.5, 'rgba(38,34,31,.80)', 'center', '"Microsoft YaHei","PingFang SC",sans-serif', '700', 'middle');
-  // 右侧小箭头（与标题文字左右分离，绝不重叠）
-  text('▶', sb.w / 2 - 32, 0, 20, hoverStart ? '#9e2b25' : 'rgba(38,34,31,.7)', 'center', '"Microsoft YaHei",sans-serif', '800', 'middle');
-  ctx.restore();
-
-  // 2) 带圆形头像 Logo 的「选人 / 换装」入口按钮
-  const rb = TITLE_UI.rosterBtn;
-  const hoverRoster = !game.titleModal && pointInRect(input.mouse, rb);
-  inkRoundRect(rb.x + 4, rb.y + 5, rb.w, rb.h, 14, 'rgba(38,34,31,.22)', null);
-  inkRoundRect(rb.x, rb.y, rb.w, rb.h, 14, hoverRoster ? '#fffdf5' : 'rgba(252,248,239,.95)', hoverRoster ? RED : INK, hoverRoster ? 3.2 : 2.8);
-  drawCharAvatarLogo(rb.x + 46, rb.y + rb.h / 2, 26, {
-    charId: selChar.id,
-    skinId: selSkin ? selSkin.id : 'chibi_comic',
-    expr: 'neutral',
-    ringColor: hoverRoster ? RED : INK,
-    ringWidth: 2.8
-  });
-  text('选人 / 换装 · ' + selChar.name, rb.x + 86, rb.y + 29, 21, INK, 'left', '"KaiTi","STKaiti","Kaiti SC","Microsoft YaHei",serif', '900', 'middle');
-  text('当前外观：' + (selSkin ? selSkin.name : '默认'), rb.x + 86, rb.y + 52, 12.5, INK_SOFT, 'left', '"Microsoft YaHei","PingFang SC",sans-serif', '600', 'middle');
-  text('›', rb.x + rb.w - 24, rb.y + rb.h / 2 + 1, 30, hoverRoster ? RED : '#8f887c', 'center', 'Georgia,"Microsoft YaHei",serif', '700', 'middle');
-
-  // 3) 底部链接行：白纸胶囊把「操作说明 · 轮回战绩」托住，在夕阳背景上清晰可读
-  const cbtn = TITLE_UI.controlsBtn;
-  const hovCtrl = !game.titleModal && pointInRect(input.mouse, cbtn);
-  const linkY = cbtn.y + cbtn.h / 2;
-  inkRoundRect(sb.x - 8, cbtn.y - 2, sb.w + 16, 40, 13, 'rgba(251,247,236,.92)', 'rgba(38,34,31,.55)', 2);
-  text('操作说明', cbtn.x + cbtn.w / 2, linkY, 16.5, hovCtrl ? RED : INK, 'center', '"Microsoft YaHei","PingFang SC",sans-serif', '800', 'middle');
-  inkLine(cbtn.x + 14, linkY + 12, cbtn.x + cbtn.w - 14, linkY + 12, 1.8, hovCtrl ? RED : 'rgba(38,34,31,.45)');
-  text('·', cbtn.x + cbtn.w + 12, linkY, 18, 'rgba(38,34,31,.38)', 'center', '"Microsoft YaHei",sans-serif', '700', 'middle');
-  const _prof = ROG.prof || (ROG.prof = rgLoadProfile());
-  const recTxt = '轮回点数 ' + (_prof.points | 0) + ' · 最佳 ' + (_prof.bestStars | 0) + '★';
-  text(recTxt, cbtn.x + cbtn.w + 28, linkY, 15, INK_SOFT, 'left', '"Microsoft YaHei","PingFang SC",sans-serif', '700', 'middle');
-  if (TOUCH_UI) text('触屏模式 · 点按屏幕操作 · 战斗时左下摇杆 + 右侧按键', W / 2, 604, 14, '#fff3da', 'center', '"Microsoft YaHei","PingFang SC",sans-serif', '700', 'middle');
+  drawTitleChoices(selChar, selSkin);
 
   // 左上角极简性能开关
   drawPerfToggleButton(PERF_BTN_TITLE, !game.titleModal && pointInRect(input.mouse, PERF_BTN_TITLE), true);
@@ -12805,47 +12842,43 @@ function updateGame(dtReal) {
       return;
     }
 
-    // 两套模式的走位不同，入口与按键保持一一对应。
-    if (input.just.opt2 && window.RG3) { RG3.open(); return; }
-    const hovAny = (window.RG3 && pointInRect(input.mouse, RG3.titleBtn)) || pointInRect(input.mouse, PERF_BTN_TITLE)
-      || pointInRect(input.mouse, TITLE_UI.mainBtn)
-      || pointInRect(input.mouse, TITLE_UI.rosterBtn)
-      || pointInRect(input.mouse, TITLE_UI.controlsBtn)
-      || pointInRect(input.mouse, TITLE_UI.previewArea);
+    // 只在没有弹窗的首页处理模式快捷键。换装、难度选择和战斗各自处理数字键。
+    const click = input.just.click && input.clickAt;
+    if (window.RG3 && (input.just.confirm || input.just.opt2 || (click && pointInRect(click, TITLE_UI.mainBtn)))) {
+      RG3.open();
+      return;
+    }
+    if (input.just.opt1 || (click && pointInRect(click, TITLE_UI.classicBtn))) {
+      audio.ensure();
+      rgOpenTitle();
+      return;
+    }
+    const hovAny = pointInRect(input.mouse, PERF_BTN_TITLE)
+      || Object.values(TITLE_UI).some(rect => pointInRect(input.mouse, rect));
     setCanvasCursor(hovAny ? 'pointer' : 'default');
-    if (input.just.click && input.clickAt) {
-      if (window.RG3 && RG3.titleBtn && pointInRect(input.clickAt, RG3.titleBtn)) { RG3.open(); return; }
-      if (pointInRect(input.clickAt, PERF_BTN_TITLE)) {
+    if (click) {
+      if (pointInRect(click, PERF_BTN_TITLE)) {
         togglePerfMonitor();
         return;
       }
-      if (pointInRect(input.clickAt, TITLE_UI.mainBtn)) {
-        audio.ensure();
-        if (typeof rgOpenTitle === 'function') rgOpenTitle();
-        return;
-      }
-      if (pointInRect(input.clickAt, TITLE_UI.rosterBtn)) {
+      if (pointInRect(click, TITLE_UI.rosterBtn)) {
         playerLoadout.browseCharIdx = Math.max(0, CFG.roster.indexOf(getSelectedChar()));
         game.titleModal = 'roster';
         audio.ensure(); audio.select();
         return;
       }
-      if (pointInRect(input.clickAt, TITLE_UI.controlsBtn)) {
+      if (pointInRect(click, TITLE_UI.controlsBtn)) {
         game.titleModal = 'controls';
         audio.ensure(); audio.select();
         return;
       }
-      if (pointInRect(input.clickAt, TITLE_UI.previewArea)) {
+      if (pointInRect(click, TITLE_UI.previewArea)) {
         playerLoadout.previewPoseIdx = (playerLoadout.previewPoseIdx + 1) % (getSelectedChar().id === 'gojo' ? GOJO_PREVIEW_POSES.length : TITLE_PREVIEW_POSES.length);
         playerLoadout.switchFlash = 0.32;
         audio.ensure(); audio.select();
         return;
       }
       return;
-    }
-    if (input.just.confirm) {
-      audio.ensure();
-      if (typeof rgOpenTitle === 'function') rgOpenTitle();
     }
     return;
   }
@@ -13037,7 +13070,6 @@ function render() {
   if (game.state === 'title') {
     drawBackground(bgImgOf('title') ? 'title' : 'hallway', t);
     drawTitleScene(t);
-    if (window.RG3 && !game.titleModal) RG3.drawTitleBtn(t);
     if (game.titleModal === 'rogue' && typeof drawRogueTitleModal === 'function') drawRogueTitleModal(t);
   } else {
     const roomNow = currentRoom();
@@ -15541,7 +15573,7 @@ function drawRogueTitleModal(t) {
   ctx.save(); ctx.fillStyle = 'rgba(27,25,23,.62)'; ctx.fillRect(0, 0, W, H); ctx.restore();
   const bx = 86, by = 32, bw = 1108, bh = 656;
   rgPanel(bx, by, bw, bh, '#f6f1e6', INK);
-  text('轮回校园', bx + 30, by + 56, 46, INK, 'left', RG_FONT, '900');
+  text('经典横版', bx + 30, by + 56, 46, INK, 'left', RG_FONT, '900');
   text(rgFitUnits('14 轮 · 3 Boss · 2 小游戏 · 11 次课间 · 约 12~18 分钟', 38), bx + 238, by + 50, 15.5, RG_UI.inkSoft, 'left', RG_FONT_UI, '600');
   text('轮回点数 ' + (prof.points | 0), bx + bw - 112, by + 40, 27, RG_UI.gold, 'right', RG_FONT_UI, '800');
   text('天赋点 ' + (prof.talentPoints | 0) + ' · 已分配 ' + rgTalentUsed() + ' · 最佳 ' + (prof.bestStars | 0) + '★', bx + bw - 112, by + 68, 15, INK_SOFT, 'right', RG_FONT_UI, '600');
@@ -15562,7 +15594,7 @@ function drawRogueTitleModal(t) {
   // 左下：最近战绩
   text('最近战绩', 114, 606, 17, INK_SOFT, 'left', RG_FONT_UI, '800');
   const hist = prof.history || [];
-  if (!hist.length) text('还没有轮回记录 —— 从「轮回校园」开始第一局吧', 114, 632, 15, RG_UI.inkMute, 'left', RG_FONT_UI, '600');
+  if (!hist.length) text('还没有轮回记录，开始第一局经典横版吧', 114, 632, 15, RG_UI.inkMute, 'left', RG_FONT_UI, '600');
   for (let i = 0; i < Math.min(3, hist.length); i++) {
     const hrec = hist[i];
     text((hrec.win ? '通关' : '第 ' + hrec.rounds + ' 轮') + ' · ' + hrec.diff + ' · ★' + hrec.stars + ' · +' + hrec.pts + ' 点', 114, 632 + i * 19, 14.5, hrec.win ? '#2e8c57' : INK_SOFT, 'left', RG_FONT_UI, '600');
@@ -16668,7 +16700,7 @@ window.RG3_V311_META = {"chest":{"n":23,"per":0.04,"fw":300,"fh":194,"bodyW":139
 </script>
 <script id="rg3-sandbox">/* ============================================================================
  * RG3 · 2.5D 轮回闯关《下课别走！》
- * 菜单按 2 进入。A/D 横移，W/S 走纵深，空格跳跃，M 打开课间手册。
+ * 菜单按回车或 2 进入。A/D 横移，W/S 走纵深，空格跳跃，M 打开课间手册。
  * 逻辑画幅 1280 × 720。人物和地面特效共用脚底锚点，招式高度独立计算。
  * ========================================================================== */
 (function () {
@@ -16962,7 +16994,7 @@ window.RG3_V311_META = {"chest":{"n":23,"per":0.04,"fw":300,"fh":194,"bodyW":139
     KeyW: 'up', ArrowUp: 'up', KeyS: 'down', ArrowDown: 'down',
     Space: 'jump', KeyJ: 'atk', KeyK: 'guard', KeyL: 'dodge', KeyR: 'ult',
     KeyU: 's1', KeyI: 's2', KeyO: 's3', KeyE: 'act', Digit1: 'drink1', Digit2: 'drink2', Digit3: 'pick3', KeyB: 'bag', KeyC: 'craft',
-    KeyP: 'pause', Escape: 'pause', Enter: 'ok', F2: 'dbg', KeyN: 'codex', KeyM:'guide', KeyH:'exam', Tab:'menuTab'
+    KeyP: 'pause', Escape: 'pause', Enter: 'ok', NumpadEnter: 'ok', F2: 'dbg', KeyN: 'codex', KeyM:'guide', KeyH:'exam', Tab:'menuTab'
   };
   window.addEventListener('keydown', e => {
     if (!RG3.active) return;
@@ -37627,7 +37659,7 @@ function drawCraftTab(px, py, pw, ph, cy0, m) {
     ctx.imageSmoothingEnabled = false;
     const logo = campusLogotype();
     ctx.drawImage(logo, 495, 1, 290, 79);
-    actionNumber('选择角色   /   3 章 · 15 关', 640, 96, 18, '#fff7d9');
+    actionNumber('2.5D 闯关   /   3 章 · 15 关   /   选择角色', 640, 96, 18, '#fff7d9');
     for (const c of UI.selCards) artStudentCard(c, t);
     hallButton(UI.selStart, '开始闯关   ' + PCFG[G.charId].name, true);
     hallButton(UI.selBack, '返回标题', false, TOUCH ? '' : 'Esc');
@@ -37665,50 +37697,6 @@ function drawCraftTab(px, py, pw, ph, cy0, m) {
     schoolText(detail, x + w / 2, y + 45, on ? '#ffdc9e' : '#ded3de', 13, 650, 'center', w - 24);
     ctx.restore();
   }
-  function drawTitleBtn(t) {
-    const b = RG3.titleBtn;
-    const touchUI = typeof TOUCH_UI !== 'undefined' && TOUCH_UI;
-    b.x = 451;
-    b.y = touchUI ? 628 : 594;
-    b.w = 378;
-    b.h = 72;
-    // 标题阶段由主游戏持有指针，轮回模式的输入要到选人时才激活。
-    const hot = !!input.mouse && inRect(input.mouse, b);
-    const { x, y, w, h } = b;
-    ctx.save();
-    cutBlock(x - 1, y + 4, w + 2, h, '#301627ae', 9);
-    scorePanel(x, y, w, h, hot ? '#ffec99' : '#ffba53', hot ? '#404563' : '#24253e');
-    const dx = hot && !lessMotion?.matches ? Math.round(2 + 2 * Math.cos(t * 7)) : 0;
-    const left = x + 17,
-      cy = y + h * 0.5;
-    cutBlock(left, cy - 20, 41, 40, '#140e25', 5);
-    cutBlock(left + 2, cy - 21, 37, 36, HUD_GOLD, 4);
-    block(left + 5, cy - 20, 31, 3, '#fff299');
-    if (touchUI) {
-      const a = left + 20;
-      fillOval(a, cy + 5, 13, 5, '#392440');
-      block(a - 2, cy - 8, 5, 14, '#403151');
-      fillOval(a, cy - 9, 8, 8, '#9e3f43');
-      fillOval(a, cy - 10, 6, 6, '#ef5146');
-      block(a - 3, cy - 14, 4, 3, '#ffecbd');
-    } else schoolText('2', left + 21, cy - 3, '#362039', 24, 950);
-    const cx = x + 196;
-    schoolText('2.5D 轮回闯关', cx, y + 25, '#ffe495', 25, 950);
-    schoolText(
-      touchUI ? '15 关   ·   摇杆走位，点按跳跃' : '15 关   ·   WASD 走位，空格跳跃',
-      cx,
-      y + 51,
-      HUD_PAPER,
-      14,
-      800
-    );
-    for (let i = 0; i < 2; i++) {
-      const u = x + w - 41 + dx + 10 * i;
-      poly([u - 6, cy - 12, u, cy - 12, u + 10, cy, u, cy + 12, u - 6, cy + 12, u + 4, cy], i ? HUD_GOLD : '#ad5544');
-    }
-    ctx.restore();
-  }
-
   // 传家宝在 36×36 网格上绘制。三选一、装备栏、提示和图鉴读取同一张小图。
   function souvenirIcon(id) {
     return schoolProp('souvenir:' + id, 72, 72, (p) => {
@@ -39188,7 +39176,8 @@ function drawCraftTab(px, py, pw, ph, cy0, m) {
   const RG3 = window.RG3 = {
     get active() { return G.active; },
     set active(v) { G.active = !!v; },
-    titleBtn: { x: 451, y: 594, w: 378, h: 72 },
+    titleBtn: TITLE_UI.mainBtn,
+    drawTitleBtn() { drawTitleMode(TITLE_UI.mainBtn, true); },
     open() {
       if (!G.p) { G.p = newPlayer(G.charId); }
       G.active = true; G.screen = 'select'; G.paused = false; G.t = 0;
@@ -39202,7 +39191,6 @@ function drawCraftTab(px, py, pw, ph, cy0, m) {
     },
     update(dt) { updateRG3(dt); },
     draw(dpr) { draw(dpr); },
-    drawTitleBtn(t) { drawTitleBtn(t); },
     G, IN, STAGES, PCFG, ECFG, SKILL, RELICS, relicMod, EQUIPS, SCROLLS, QUALITY, UI, blackRates,
     GROUPS, CRAFT_IDS, SHOP_EQUIP_IDS, itemSlots, itemCost, itemShopPrice, itemRecipes, itemBuildsInto, recipeCheck, craftItem, rollShopStock,
     EQUIP_DROP, equipSellPrice, sellEquipItem,

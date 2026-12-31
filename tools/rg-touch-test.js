@@ -22,9 +22,10 @@ const URL = 'file:///' + path.resolve(__dirname, '..', '下课别走.html').repl
   const tapL = async (lx, ly) => { const p = toPage(lx, ly); await page.touchscreen.tap(p.x, p.y); };
 
   chk('触屏识别：touch-ui 开启、首页不显示摇杆', await ev(() => document.body.classList.contains('touch-ui') && !document.body.classList.contains('pad-on')));
-  // 首页点主按钮 → 轮回校园弹窗
-  await tapL(640, 370); await wait(500);
-  chk('首页点「轮回校园」打开弹窗', (await ev(() => game.titleModal)) === 'rogue');
+  // 经典横版的触屏入口
+  const classic = await ev(() => TITLE_UI.classicBtn);
+  await tapL(classic.x + classic.w / 2, classic.y + classic.h / 2); await wait(500);
+  chk('首页点「经典横版」打开弹窗', (await ev(() => game.titleModal)) === 'rogue');
   // 弹窗里小按钮的触屏热区已扩大（t_start 318x62 → h=66; t_alloc 23x30 → 39x46）
   const hp = await ev(() => { const hs = window.__rg.hits(); const st = hs.find(h => h.fn === 't_start'); const al = hs.find(h => h.fn === 't_alloc'); return { st: st && { w: st.w, h: st.h }, al: al && { w: al.w, h: al.h } }; });
   chk('触屏小按钮热区扩大', hp.st && hp.st.h >= 62 && hp.al && hp.al.w >= 39 && hp.al.h >= 44, hp);

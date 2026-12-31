@@ -57,7 +57,7 @@ async function main() {
       );
     };
     if (touch) await tap(() => RG3.titleBtn);
-    else await page.keyboard.press('2');
+    else await page.keyboard.press('Enter');
     await page.waitForFunction(() => RG3.active && RG3.G.screen === 'select');
     if (touch) {
       if (CHAR === 'gojo') await tap(() => RG3.UI.selCards[1]);

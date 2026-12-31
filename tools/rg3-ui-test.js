@@ -39,15 +39,53 @@ async function verify(browser, touch) {
     await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
   };
   const ui = (fn) => ev(fn).then(click);
-  await wait(() => window.__xkbz?.bootDone() && RG3.titleBtn.w > 0);
+  await wait(() => window.__xkbz?.bootDone() && BOOT.fadeIn <= 0);
+  await shot('title');
+  assert(await ev(() => {
+    const { mainBtn, classicBtn } = TITLE_UI;
+    return RG3.titleBtn === mainBtn && mainBtn.y + mainBtn.h < classicBtn.y;
+  }), '2.5D 主入口和实际触控区应在经典横版上方');
+  const selected = () => RG3.active && RG3.G.screen === 'select' && !__xkbz.game.titleModal;
+  const title = () => !RG3.active && !__xkbz.game.titleModal && __xkbz.game.state === 'title';
+  const classic = () => !RG3.active && __xkbz.game.titleModal === 'rogue' &&
+    __rg.hits().some(h => h.fn === 't_start');
   if (!touch) {
-    await page.keyboard.press('Enter');
-    await wait(() => __xkbz.game.titleModal === 'rogue');
+    for (const key of ['Enter', 'NumpadEnter', '2']) {
+      await page.keyboard.press(key);
+      await wait(selected);
+      await page.keyboard.press('Escape');
+      await wait(title);
+    }
+    await page.keyboard.press('1');
+    await wait(classic);
     await page.keyboard.press('Escape');
-    await wait(() => !__xkbz.game.titleModal);
+    await wait(title);
   }
+  await ui(() => TITLE_UI.classicBtn);
+  await wait(classic);
+  await shot('classic');
+  await ui(() => __rg.hits().find(h => h.fn === 't_close'));
+  await wait(title);
+  await ui(() => TITLE_UI.rosterBtn);
+  await wait(() => __xkbz.game.titleModal === 'roster' && !RG3.active);
+  if (!touch) {
+    await page.keyboard.press('2');
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    assert(await ev(() => !RG3.active && __xkbz.game.titleModal === 'roster'));
+  }
+  await ui(() => ROSTER_MODAL_UI.closeBtn);
+  await wait(title);
+  await ui(() => TITLE_UI.controlsBtn);
+  await wait(() => __xkbz.game.titleModal === 'controls' && !RG3.active);
+  await ui(() => CONTROLS_MODAL_UI.okBtn);
+  await wait(title);
   await ui(() => RG3.titleBtn);
-  await wait(() => RG3.active && RG3.G.screen === 'select');
+  await wait(selected);
+  await ui(() => RG3.UI.selBack);
+  await wait(title);
+  await ui(() => RG3.titleBtn);
+  await wait(selected);
+  console.log('PASS', name, '新版默认入口、经典横版、换装和帮助独立，返回后可再次选人');
   await shot('select');
   if (!touch) {
     await page.keyboard.press('h');
